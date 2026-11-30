@@ -124,3 +124,16 @@ export const TIPO_UNIDAD: Record<string, string> = {
   UMA: "UMA – Unidad médica de apoyo",
   CMD: "CMD – Consulta médica domiciliaria",
 };
+
+export const TIPO_MOVIMIENTO: Record<string, string> = {
+  INGRESO_RECEPCION: "Ingreso por recepción",
+  INVENTARIO_INICIAL: "Inventario inicial",
+  EGRESO_CONSUMO: "Consumo",
+  EGRESO_UNIDAD: "Entrega a unidad móvil",
+  TRANSFERENCIA_SALIDA: "Transferencia (salida)",
+  TRANSFERENCIA_ENTRADA: "Transferencia (entrada)",
+  AJUSTE_POSITIVO: "Ajuste por recuento (+)",
+  AJUSTE_NEGATIVO: "Ajuste por recuento (−)",
+  BAJA_VENCIMIENTO: "Baja por vencimiento",
+  BAJA_ROTURA: "Baja por rotura o pérdida",
+};

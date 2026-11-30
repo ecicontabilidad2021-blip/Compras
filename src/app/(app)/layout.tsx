@@ -14,6 +14,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const porRecibir = tieneRol(u, "DEPOSITO", "ADMIN")
     ? await prisma.ordenCompra.count({ where: { estado: { in: ["EMITIDA", "ENVIADA", "RECIBIDA_PARCIAL"] }, ...(sedes ? { sedeEntregaId: { in: sedes } } : {}) } })
     : 0;
+  const alertasStock = await prisma.stockLote.count({
+    where: { cantidad: { gt: 0 }, lote: { vencimiento: { lte: new Date(Date.now() + 30 * 86_400_000) } }, ...(sedes ? { sedeId: { in: sedes } } : {}) },
+  });
   const items: NavItem[] = [
     { href: "/", label: "Inicio" },
     { href: "/solicitudes", label: "Solicitudes" },
@@ -21,6 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   if (tieneRol(u, "COMPRAS", "ADMIN", "TESORERIA", "GERENTE_AF", "DIRECCION", "GERENTE_OPERACIONES", "DEPOSITO")) items.push({ href: "/ordenes", label: "Órdenes de compra" });
   if (tieneRol(u, "DEPOSITO", "ADMIN")) items.push({ href: "/recepciones", label: "Recepciones", badge: porRecibir });
+  items.push({ href: "/stock", label: "Stock", badge: alertasStock });
   items.push({ href: "/proveedores", label: "Proveedores" }, { href: "/catalogo", label: "Catálogo" });
   if (tieneRol(u, "ADMIN")) items.push({ href: "/admin", label: "Administración" });
   return (

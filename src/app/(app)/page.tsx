@@ -5,6 +5,8 @@ import { aprobacionesPendientesDe, whereSolicitudesVisibles } from "@/lib/consul
 import { ESTADO_SOLICITUD } from "@/lib/labels";
 import { fecha, money, diasHasta } from "@/lib/format";
 import { EstadoBadge, PrioridadBadge, PageHeader, Badge } from "@/components/ui";
+import { sugerenciasReposicion, lotesPorVencer, rangoVencimiento } from "@/lib/stock";
+import { sedesVisibles } from "@/lib/auth";
 
 const ABIERTOS = ["EN_APROBACION", "OBSERVADA", "APROBADA", "COMPRA_CRITICA", "EN_COTIZACION", "ADJUDICADA", "OC_EMITIDA", "RECIBIDA_PARCIAL"] as const;
 
@@ -22,6 +24,11 @@ export default async function Inicio() {
       : Promise.resolve([]),
     tieneRol(u, "COMPRAS", "ADMIN", "GERENTE_AF", "DIRECCION") ? prisma.solicitud.count({ where: { estadoPosterior: "OBJETADA" } }) : Promise.resolve(0),
   ]);
+  const sedesU = sedesVisibles(u);
+  const [reponer, porVencer] = await Promise.all([sugerenciasReposicion(sedesU), lotesPorVencer(sedesU, 60)]);
+  const vencidos = porVencer.filter((l) => rangoVencimiento(l.lote!.vencimiento) === "VENCIDO").length;
+  const a30 = porVencer.filter((l) => rangoVencimiento(l.lote!.vencimiento) === "30").length;
+  const a60 = porVencer.length - vencidos - a30;
   const cuenta = Object.fromEntries(porEstado.map((p) => [p.estado, p._count]));
 
   return (
@@ -89,10 +96,12 @@ export default async function Inicio() {
           </div>
         </div>
 
-        {(docs.length > 0 || objetadas > 0) && (
+        {(docs.length > 0 || objetadas > 0 || reponer.length > 0 || porVencer.length > 0) && (
           <div className="card">
             <h2 className="h2">Alertas</h2>
             <ul className="space-y-1 text-sm">
+              {reponer.length > 0 && <li><Badge color="bg-amber-100 text-amber-800">Stock</Badge> <Link className="link" href="/stock/reposicion">{reponer.length} producto(s) en o bajo el punto de pedido</Link>{reponer.some((r) => r.bajoMinimo) && <>, {reponer.filter((r) => r.bajoMinimo).length} bajo el mínimo</>}.</li>}
+              {porVencer.length > 0 && <li><Badge color={vencidos ? "bg-red-600 text-white" : "bg-amber-100 text-amber-800"}>Vencimientos</Badge> <Link className="link" href="/stock/vencimientos">{vencidos} lote(s) vencido(s), {a30} vencen en 30 días y {a60} en 60 días</Link>.</li>}
               {objetadas > 0 && <li><Badge color="bg-red-100 text-red-800">Objetadas</Badge> {objetadas} compra(s) crítica(s) objetada(s) en la aprobación posterior.</li>}
               {docs.map((d) => {
                 const dias = diasHasta(d.venceEl!);

@@ -4,16 +4,28 @@ import { SolicitudForm } from "@/components/SolicitudForm";
 import { PageHeader, Alerta } from "@/components/ui";
 import { guardarSolicitudAction } from "@/app/actions/solicitudes";
 
-export default async function NuevaSolicitud() {
+export default async function NuevaSolicitud({ searchParams }: { searchParams: Promise<{ sede?: string; item?: string | string[] }> }) {
+  const sp = await searchParams;
   const u = await requireUsuario();
   const o = await opcionesSolicitud(u);
   if (!o.sedes.length) return <Alerta tipo="warn">Tu usuario no tiene rol de solicitante en ninguna sede.</Alerta>;
+  // Reposición sugerida: ?sede=...&item=productoId:cantidad
+  const pedidos = (Array.isArray(sp.item) ? sp.item : sp.item ? [sp.item] : []).map((x) => x.split(":"));
+  const items = pedidos.flatMap(([id, cant]) => {
+    const p = o.productos.find((x) => x.id === id);
+    return p ? [{ productoId: p.id, descripcion: p.descripcion, cantidad: cant || "1", unidadMedida: p.unidadMedida, precioEstimado: p.precio?.toString() ?? "", moneda: p.moneda }] : [];
+  });
+  const sedeOk = sp.sede && o.sedes.some((s) => s.id === sp.sede) ? sp.sede : o.sedes.length === 1 ? o.sedes[0].id : "";
   return (
     <>
-      <PageHeader title="Nueva solicitud de compra" />
+      <PageHeader title={items.length ? "Solicitud de reposición" : "Nueva solicitud de compra"} />
+      {sp.sede && !sedeOk && <div className="mb-3"><Alerta tipo="warn">No tenés rol de solicitante en esa sede: elegí otra o pedile a un solicitante de la base que la cree.</Alerta></div>}
       <SolicitudForm
         action={guardarSolicitudAction} {...o}
-        inicial={{ sedeId: o.sedes.length === 1 ? o.sedes[0].id : "", unidadId: "", areaId: "", centroCostoId: "", prioridad: "NORMAL", origen: "NECESIDAD_ACTUAL", justificacion: "", motivoCritico: "", fechaNecesaria: "", items: [] }}
+        inicial={{
+          sedeId: sedeOk, unidadId: "", areaId: "", centroCostoId: "", prioridad: "NORMAL", origen: items.length ? "PROGRAMADA" : "NECESIDAD_ACTUAL",
+          justificacion: items.length ? "Reposición de stock: productos en o bajo el punto de pedido." : "", motivoCritico: "", fechaNecesaria: "", items,
+        }}
       />
     </>
   );

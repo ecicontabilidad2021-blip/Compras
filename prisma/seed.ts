@@ -10,6 +10,7 @@ import type { UsuarioSesion } from "../src/lib/permisos";
 import { guardarSolicitud, enviarSolicitud, decidirAprobacion, type ItemInput } from "../src/lib/solicitudes";
 import { pedirCotizaciones, cargarCotizacion, adjudicar, emitirOC, compraDirectaCritica, marcarOCEnviada } from "../src/lib/compras";
 import { registrarRecepcion, validarRecepcion } from "../src/lib/recepcion";
+import { ajustarRecuento, configurarNiveles, registrarEgreso, transferir } from "../src/lib/stock";
 
 const prisma = new PrismaClient();
 
@@ -32,7 +33,7 @@ async function main() {
     "Aprobacion","SolicitudItem","Solicitud","ReglaAprobacion","ProductoProveedor","Producto","EvaluacionProveedor",
     "DocumentoProveedor","ContactoProveedor","Proveedor","_ProveedorCategorias","Categoria","CentroCosto","Area",
     "UsuarioRol","Notificacion","Comentario","EventoAuditoria","Adjunto","Usuario","UnidadMovil","Sede",
-    "Secuencia","TipoCambio","Parametro" CASCADE`);
+    "Secuencia","TipoCambio","Parametro","MovimientoStock","StockLote","StockProducto" CASCADE`);
 
   // --- Parámetros y tipo de cambio ---------------------------------------
   for (const [clave, p] of Object.entries(PARAMETROS_DEFAULT)) await prisma.parametro.create({ data: { clave, ...p } });
@@ -412,6 +413,43 @@ async function main() {
   });
   await enviarSolicitud(S.lasheras, s12);
   await decidirAprobacion(S.jefeops, await pendiente(s12), "RECHAZADA", "La base ya tiene monitor; se reasigna uno de Casa Central.");
+
+  // --- Stock inicial por sede (fase 2) -----------------------------------------
+  console.log("Cargando stock inicial...");
+  const admin = await ses("admin");
+  // [sede, código, cantidad, lote, días al vencimiento, mínimo, punto de pedido]
+  type Inv = [string, string, number, string | null, number | null, number, number];
+  const inventario: Inv[] = [
+    ["central", "MED-001", 120, "AD2611", 20, 40, 80], ["central", "MED-001", 200, "AD2702", 380, 40, 80],
+    ["central", "MED-002", 30, "AM2590", 300, 20, 40], ["central", "MED-003", 25, "AT2550", 240, 30, 60],
+    ["central", "MED-006", 400, "SF2701", 500, 150, 300], ["central", "MED-007", 60, "RL2612", 45, 80, 150],
+    ["central", "MED-008", 90, "DX2702", 420, 40, 80], ["central", "MED-009", 12, "MZ2588", 320, 10, 15],
+    ["central", "MED-011", 6, "MF2577", 260, 5, 8],
+    ["central", "DES-001", 25, "GN2540", 700, 20, 35], ["central", "DES-002", 1500, "JR2601", 900, 500, 1000],
+    ["central", "DES-003", 180, "CT2555", 800, 100, 200], ["central", "DES-005", 140, "VC2560", 650, 100, 200],
+    ["central", "DES-006", 35, "MO2521", 15, 30, 50],
+    ["central", "OFI-001", 18, null, null, 10, 20],
+    ["godoy", "MED-001", 15, "AD2611", 20, 10, 20], ["godoy", "MED-006", 40, "SF2701", 500, 30, 60],
+    ["godoy", "DES-001", 3, "GN2540", 700, 4, 8], ["godoy", "DES-003", 30, "CT2555", 800, 20, 40],
+    ["guaymallen", "MED-006", 18, "SF2701", 500, 30, 60], ["guaymallen", "DES-001", 9, "GN2540", 700, 4, 8],
+    ["guaymallen", "DES-008", 2, "EL2533", 365, 3, 5],
+    ["lasheras", "MED-003", 8, "AT2499", -12, 10, 20], ["lasheras", "MED-003", 12, "AT2550", 240, 10, 20],
+    ["lasheras", "DES-001", 6, "GN2540", 700, 4, 8], ["lasheras", "DES-007", 6, "TE2520", 55, 4, 8],
+    ["lujan", "MED-006", 50, "SF2701", 500, 30, 60], ["lujan", "DES-001", 7, "GN2540", 700, 4, 8],
+    ["maipu", "MED-006", 22, "SF2701", 500, 30, 60], ["maipu", "DES-001", 5, "GN2540", 700, 4, 8],
+  ];
+  for (const [s, cod, cant, lote, dias, min, pp] of inventario) {
+    await ajustarRecuento(admin, {
+      sedeId: sede[s], productoId: prod[cod].id, loteNumero: lote, vencimiento: dias === null ? null : enDias(dias),
+      contado: cant, motivo: "Inventario inicial", inicial: true,
+    });
+    await configurarNiveles(admin, { sedeId: sede[s], productoId: prod[cod].id, minimo: min, puntoPedido: pp, objetivo: null });
+  }
+  // Algunos movimientos de ejemplo
+  await registrarEgreso(S.farmacia, { sedeId: sede.central, productoId: prod["MED-009"].id, cantidad: 2, tipo: "EGRESO_UNIDAD", unidadId: unidad["UTIM 01"],
+    motivo: "Reposición de caja UTIM 01", medico: "Dr. Martín Aguilera", receta: "R-10233", paciente: "Servicio 2026-118734" });
+  await registrarEgreso(S.farmacia, { sedeId: sede.central, productoId: prod["MED-001"].id, cantidad: 10, tipo: "EGRESO_UNIDAD", unidadId: unidad["UCM 01"], motivo: "Reposición de caja UCM 01" });
+  await transferir(S.farmacia, { origenId: sede.central, destinoId: sede.guaymallen, productoId: prod["MED-006"].id, cantidad: 20, motivo: "Refuerzo de base" });
 
   void validarRecepcion; // disponible para probar desde la app con deposito@eci.test
   console.log("Listo. Usuarios de prueba (contraseña compras123):");

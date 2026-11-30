@@ -6,6 +6,7 @@ import { notificar, usuariosConRol } from "./notificaciones";
 import { ErrorNegocio } from "./solicitudes";
 import { tieneRol, tieneRolEnSede, type UsuarioSesion } from "./permisos";
 import { fecha, qty } from "./format";
+import { ingresarRecepcion } from "./stock";
 
 type Tx = Prisma.TransactionClient;
 
@@ -110,6 +111,7 @@ export async function validarRecepcion(u: UsuarioSesion, recepcionId: string) {
 /** Suma las cantidades a la OC y actualiza estados de OC y solicitud. */
 async function aplicarRecepcion(tx: Tx, u: UsuarioSesion, recepcionId: string) {
   const r = await tx.recepcion.findUniqueOrThrow({ where: { id: recepcionId }, include: { items: true } });
+  await ingresarRecepcion(tx, recepcionId, u.id);
   for (const i of r.items) {
     if (Number(i.cantidadRecibida) > 0)
       await tx.ordenCompraItem.update({ where: { id: i.ordenItemId }, data: { cantidadRecibida: { increment: i.cantidadRecibida } } });
