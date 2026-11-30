@@ -10,6 +10,7 @@ import type { UsuarioSesion } from "../src/lib/permisos";
 import { guardarSolicitud, enviarSolicitud, decidirAprobacion, type ItemInput } from "../src/lib/solicitudes";
 import { pedirCotizaciones, cargarCotizacion, adjudicar, emitirOC, compraDirectaCritica, marcarOCEnviada } from "../src/lib/compras";
 import { registrarRecepcion, validarRecepcion } from "../src/lib/recepcion";
+import { cargarFactura, registrarPago, tipoEsperado } from "../src/lib/facturacion";
 import { ajustarRecuento, configurarNiveles, registrarEgreso, transferir } from "../src/lib/stock";
 
 const prisma = new PrismaClient();
@@ -26,6 +27,8 @@ function cuit(prefijo: string, dni: string): string {
 
 const enDias = (d: number) => new Date(Date.now() + d * 86_400_000);
 
+const DIA_MS = 86_400_000;
+
 async function main() {
   console.log("Limpiando base...");
   await prisma.$executeRawUnsafe(`
@@ -33,7 +36,8 @@ async function main() {
     "Aprobacion","SolicitudItem","Solicitud","ReglaAprobacion","ProductoProveedor","Producto","EvaluacionProveedor",
     "DocumentoProveedor","ContactoProveedor","Proveedor","_ProveedorCategorias","Categoria","CentroCosto","Area",
     "UsuarioRol","Notificacion","Comentario","EventoAuditoria","Adjunto","Usuario","UnidadMovil","Sede",
-    "Secuencia","TipoCambio","Parametro","MovimientoStock","StockLote","StockProducto" CASCADE`);
+    "Secuencia","TipoCambio","Parametro","MovimientoStock","StockLote","StockProducto",
+    "Pago","DiferenciaControl","FacturaItem","Factura" CASCADE`);
 
   // --- Parámetros y tipo de cambio ---------------------------------------
   for (const [clave, p] of Object.entries(PARAMETROS_DEFAULT)) await prisma.parametro.create({ data: { clave, ...p } });
@@ -239,6 +243,7 @@ async function main() {
     farmacia: await ses("farmacia"), godoy: await ses("godoy"), guaymallen: await ses("guaymallen"), lasheras: await ses("lasheras"),
     flota: await ses("flota"), coordmed: await ses("coordmed"), jefeops: await ses("jefeops"), gerops: await ses("gerops"),
     gaf: await ses("gaf"), direccion: await ses("direccion"), compras: await ses("compras"), deposito: await ses("deposito"),
+    tesoreria: await ses("tesoreria"),
   };
   const pendiente = async (solicitudId: string) =>
     (await prisma.aprobacion.findFirstOrThrow({ where: { solicitudId, decision: "PENDIENTE" }, orderBy: { nivel: "asc" } })).id;
@@ -450,6 +455,52 @@ async function main() {
     motivo: "Reposición de caja UTIM 01", medico: "Dr. Martín Aguilera", receta: "R-10233", paciente: "Servicio 2026-118734" });
   await registrarEgreso(S.farmacia, { sedeId: sede.central, productoId: prod["MED-001"].id, cantidad: 10, tipo: "EGRESO_UNIDAD", unidadId: unidad["UCM 01"], motivo: "Reposición de caja UCM 01" });
   await transferir(S.farmacia, { origenId: sede.central, destinoId: sede.guaymallen, productoId: prod["MED-006"].id, cantidad: 20, motivo: "Refuerzo de base" });
+
+  // --- Fechas históricas: las solicitudes se crearon recién; se las lleva al pasado con tiempos de
+  // etapa verosímiles para que el dashboard (gasto por mes, tiempo por etapa) muestre algo útil.
+  const antiguedad: Record<string, number> = {
+    "SC-2026-00002": 1, "SC-2026-00003": 0.3, "SC-2026-00004": 4, "SC-2026-00005": 6, "SC-2026-00006": 12, "SC-2026-00007": 20,
+    "SC-2026-00008": 90, "SC-2026-00009": 0.5, "SC-2026-00010": 9, "SC-2026-00011": 75, "SC-2026-00012": 30,
+  };
+  for (const [numero, d] of Object.entries(antiguedad)) {
+    const sol = await prisma.solicitud.findUniqueOrThrow({ where: { numero } });
+    const t = (frac: number) => new Date(Date.now() - d * DIA_MS + frac * d * DIA_MS);
+    await prisma.solicitud.update({ where: { id: sol.id }, data: { createdAt: t(-0.02), enviadaEl: t(0), ...(sol.aprobadaEl ? { aprobadaEl: t(0.15) } : {}) } });
+    await prisma.aprobacion.updateMany({ where: { solicitudId: sol.id, decididaEl: { not: null } }, data: { decididaEl: t(0.15) } });
+    await prisma.cotizacion.updateMany({ where: { solicitudId: sol.id }, data: { pedidaEl: t(0.17) } });
+    await prisma.cotizacion.updateMany({ where: { solicitudId: sol.id, recibidaEl: { not: null } }, data: { recibidaEl: t(0.28) } });
+    for (const oc of await prisma.ordenCompra.findMany({ where: { solicitudId: sol.id } })) {
+      await prisma.ordenCompra.update({ where: { id: oc.id }, data: { emitidaEl: t(0.35), ...(oc.enviadaEl ? { enviadaEl: t(0.36) } : {}) } });
+      for (const r of await prisma.recepcion.findMany({ where: { ordenId: oc.id } })) {
+        await prisma.recepcion.update({ where: { id: r.id }, data: { fecha: t(0.5), ...(r.validadaEl ? { validadaEl: t(0.51) } : {}) } });
+        await prisma.movimientoStock.updateMany({ where: { recepcionId: r.id }, data: { fecha: t(0.5) } });
+      }
+    }
+    await prisma.$executeRaw`UPDATE "EventoAuditoria" SET "createdAt" = "createdAt" - make_interval(secs => ${d * 86400 * 0.9}) WHERE "entidad" = 'Solicitud' AND "entidadId" = ${sol.id}`;
+  }
+
+  // --- Facturas y pagos (fase 3) ---------------------------------------------
+  const facturar = async (ocId: string, numero: string, dias: number, renglones: { id: string; cantidad: number; precio: number; iva: number }[]) => {
+    const oc = await prisma.ordenCompra.findUniqueOrThrow({ where: { id: ocId }, include: { proveedor: true } });
+    const tipo = tipoEsperado(oc.proveedor.condicionIva)[0];
+    if (tipo !== "A") renglones = renglones.map((r) => ({ ...r, iva: 0 })); // B y C no discriminan IVA
+    return cargarFactura(S.tesoreria, {
+      ordenId: ocId, tipo, puntoVenta: "3", numero, fecha: enDias(dias), cuitEmisor: oc.proveedor.cuit,
+      cae: "7" + numero.padStart(13, "4"), percepciones: 0,
+      items: renglones.map((r) => ({ ordenItemId: r.id, cantidad: r.cantidad, precioUnitario: r.precio, alicuotaIva: r.iva })),
+    });
+  };
+  const oi8 = await prisma.ordenCompraItem.findMany({ where: { ordenId: oc8.id }, orderBy: { descripcion: "asc" } });
+  const recibidos8 = oi8.filter((x) => Number(x.cantidadRecibida) > 0);
+  // a) OC 8, primer renglón: sin diferencias, vencida (30 días fecha factura, emitida hace 40 días)
+  await facturar(oc8.id, "18820", -40, [{ id: recibidos8[0].id, cantidad: Number(recibidos8[0].cantidadRecibida), precio: Number(recibidos8[0].precioUnitario), iva: 21 }]);
+  // b) OC 8, segundo renglón: precio 5 % arriba de la OC, espera aprobación de la GAF
+  await facturar(oc8.id, "18977", -3, [{ id: recibidos8[1].id, cantidad: Number(recibidos8[1].cantidadRecibida), precio: Math.round(Number(recibidos8[1].precioUnitario) * 1.05), iva: 21 }]);
+  // c) OC 11 (oficina): sin diferencias y pagada
+  const oi11 = await prisma.ordenCompraItem.findMany({ where: { ordenId: oc11.id } });
+  const f11 = await facturar(oc11.id, "2231", -6, oi11.map((x) => ({ id: x.id, cantidad: Number(x.cantidadRecibida), precio: Number(x.precioUnitario), iva: 21 })));
+  const tot11 = await prisma.factura.findUniqueOrThrow({ where: { id: f11 } });
+  await registrarPago(S.tesoreria, f11, { fecha: enDias(-5), importe: Number(tot11.total), medio: "Transferencia", referencia: "TRF 000981233" });
 
   void validarRecepcion; // disponible para probar desde la app con deposito@eci.test
   console.log("Listo. Usuarios de prueba (contraseña compras123):");

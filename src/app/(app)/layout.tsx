@@ -24,8 +24,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   if (tieneRol(u, "COMPRAS", "ADMIN", "TESORERIA", "GERENTE_AF", "DIRECCION", "GERENTE_OPERACIONES", "DEPOSITO")) items.push({ href: "/ordenes", label: "Órdenes de compra" });
   if (tieneRol(u, "DEPOSITO", "ADMIN")) items.push({ href: "/recepciones", label: "Recepciones", badge: porRecibir });
+  const facturasPend = tieneRol(u, "TESORERIA", "GERENTE_AF", "ADMIN")
+    ? await prisma.factura.count({
+        where: tieneRol(u, "GERENTE_AF", "ADMIN")
+          ? { OR: [{ estadoControl: "CON_DIFERENCIAS" }, { estadoPago: { in: ["PENDIENTE", "PROGRAMADA"] }, fechaEstimadaPago: { lt: new Date() } }] }
+          : { estadoPago: { in: ["PENDIENTE", "PROGRAMADA"] }, fechaEstimadaPago: { lt: new Date() } },
+      })
+    : 0;
+  if (tieneRol(u, "TESORERIA", "GERENTE_AF", "COMPRAS", "ADMIN")) items.push({ href: "/facturas", label: "Facturas y pagos", badge: facturasPend });
   items.push({ href: "/stock", label: "Stock", badge: alertasStock });
   items.push({ href: "/proveedores", label: "Proveedores" }, { href: "/catalogo", label: "Catálogo" });
+  if (tieneRol(u, "COMPRAS", "ADMIN", "TESORERIA", "GERENTE_AF", "DIRECCION", "GERENTE_OPERACIONES")) items.push({ href: "/dashboard", label: "Dashboard" }, { href: "/reportes", label: "Reportes" });
   if (tieneRol(u, "ADMIN")) items.push({ href: "/admin", label: "Administración" });
   return (
     <div className="min-h-screen">

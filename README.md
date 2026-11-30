@@ -1,8 +1,8 @@
 # Compras – ECI Emergencias Médicas
 
-Sistema web de compras para una empresa de emergencias médicas prehospitalarias: solicitudes, aprobaciones por niveles, cotizaciones con cuadro comparativo, órdenes de compra (PDF y email), recepción con lote y vencimiento, y registro de proveedores.
+Sistema web de compras para una empresa de emergencias médicas prehospitalarias: solicitudes, aprobaciones por niveles, cotizaciones con cuadro comparativo, órdenes de compra (PDF y email), recepción con lote y vencimiento, stock, facturación con control de 3 vías, pagos, dashboard y reportes.
 
-Incluye el **MVP** y la **fase 2 (stock y vencimientos)**. Facturación con control de 3 vías, pagos, dashboard y reportes quedan para la fase 3.
+Incluye el **MVP**, la **fase 2 (stock y vencimientos)** y la **fase 3 (facturas, pagos, dashboard y reportes)**.
 
 Stack: Next.js 15 (App Router, Server Actions) + TypeScript + Tailwind CSS 4, PostgreSQL con Prisma 6.
 
@@ -80,6 +80,17 @@ El seed deja 12 solicitudes en distintos estados (borrador, en aprobación, urge
 
 Para probarlo: `farmacia@eci.test` (Casa Central) o `base.lasheras@eci.test` (tiene un lote de atropina vencido), menú **Stock**.
 
+## Facturas, pagos, dashboard y reportes (fase 3)
+
+- **Carga de factura contra la OC.** Tesorería elige la OC, carga tipo (A/B/C), punto de venta, número, fecha, CUIT, CAE, percepciones y, por renglón, cantidad, precio neto e IVA. No se puede cargar dos veces la misma factura del mismo proveedor.
+- **Control de 3 vías (OC – recepción – factura)** al guardar: CUIT igual al del proveedor, tipo de comprobante acorde a su condición de IVA (RI → A, monotributo → C), cantidad facturada no mayor a lo recibido menos lo ya facturado (también detecta lo facturado sin recibir) y precio dentro de la tolerancia contra la OC (parámetro `TOLERANCIA_PRECIO_FACTURA`, 1 %). Cada diferencia queda con lo esperado, lo facturado y el impacto en pesos.
+- **Diferencias:** bloquean el pago hasta que la GAF las aprueba con un motivo (tiene que ser alguien distinto de quien cargó la factura), o se anula la factura. Se avisa a la GAF y a Compras.
+- **Pagos:** la fecha estimada sale de la condición de pago de la OC ("30 días fecha factura", "contado", etc.). Tesorería programa la fecha, registra pagos totales o parciales (medio y referencia) y la factura pasa a Pagada al cubrir el total. El listado muestra pagos vencidos, próximos 7 días y de 8 a 30 días.
+- **Dashboard** (Compras, Tesorería, GAF, Dirección, Gerencia de operaciones; los jefes de base no lo ven): gasto comprometido en OC por mes, categoría, sede y proveedor (neto, en pesos); solicitudes abiertas por etapa; tiempo promedio por etapa (aprobación, cotización y OC, entrega, facturación, pago); urgentes y críticas frente a programadas; y alertas activas (stock bajo, vencimientos, documentos de proveedores, pagos vencidos, facturas con diferencias, críticas objetadas). Se filtra por fechas y sede.
+- **Reportes** en Excel (con autofiltro y totales con fórmula) y PDF apaisado: solicitudes, órdenes de compra, gasto por renglón, facturas y pagos, stock valorizado (al último precio de compra), vencimientos a 90 días y libro de controlados. Mismos filtros de fecha y sede, y respetan las sedes que ve cada usuario.
+
+Para probarlo: `tesoreria@eci.test` (**Facturas y pagos**: hay una factura vencida, una con diferencia de precio y una pagada) y `gaf@eci.test` (aprueba la diferencia, mira el **Dashboard** y baja **Reportes**). El seed lleva las solicitudes al pasado con tiempos de etapa de ejemplo para que el dashboard tenga datos; el historial de cada documento conserva las horas reales de la carga.
+
 ## Circuito de la solicitud
 
 Borrador → En aprobación → Aprobada → En cotización → Adjudicada → OC emitida → Recibida parcial → Recibida → Cerrada, con desvíos a Observada (vuelve al solicitante), Rechazada y Cancelada. Una **Crítica** salta la aprobación previa (Compra crítica en curso), permite compra directa y genera una aprobación posterior que se ratifica u objeta sin frenar la compra.
@@ -109,6 +120,9 @@ src/lib/solicitudes.ts    solicitud y circuito de aprobación
 src/lib/compras.ts        cotizaciones, adjudicación, OC
 src/lib/recepcion.ts      recepción, lotes, doble validación
 src/lib/stock.ts          stock por sede y lote, FEFO, reposición, vencimientos
+src/lib/facturacion.ts    facturas, control de 3 vías, pagos
+src/lib/analitica.ts      indicadores del dashboard y datos de los reportes
+src/lib/exportar.tsx      exportación a Excel y PDF
 src/lib/pdf.tsx           PDF de la OC
 src/app/(app)/            pantallas
 src/app/actions/          server actions
@@ -116,5 +130,5 @@ src/app/actions/          server actions
 
 ## Pendiente para las próximas fases
 
-- Fase 3: facturas A/B/C con control de 3 vías, programación de pagos, dashboard con tiempos por etapa y gasto, reportes a Excel y PDF.
+- Facturación: notas de crédito y débito, facturas sin OC (servicios recurrentes), validación del CAE contra ARCA, retenciones de ganancias e IIBB al pagar.
 - Mejoras del MVP: partir una solicitud en varias OC (el modelo ya lo admite), bloquear OC a proveedores con habilitación vencida, almacenamiento de adjuntos en la nube.

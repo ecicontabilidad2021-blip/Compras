@@ -137,3 +137,13 @@ export const TIPO_MOVIMIENTO: Record<string, string> = {
   BAJA_VENCIMIENTO: "Baja por vencimiento",
   BAJA_ROTURA: "Baja por rotura o pérdida",
 };
+
+export const ESTADO_PAGO: Record<string, string> = { PENDIENTE: "Pendiente", PROGRAMADA: "Programada", PAGADA: "Pagada", ANULADA: "Anulada" };
+export const COLOR_PAGO: Record<string, string> = {
+  PENDIENTE: "bg-amber-100 text-amber-800", PROGRAMADA: "bg-sky-100 text-sky-800", PAGADA: "bg-emerald-100 text-emerald-800", ANULADA: "bg-slate-100 text-slate-500 line-through",
+};
+export const ESTADO_CONTROL: Record<string, string> = { OK: "Control OK", CON_DIFERENCIAS: "Con diferencias", DIFERENCIAS_APROBADAS: "Diferencias aprobadas" };
+export const COLOR_CONTROL: Record<string, string> = { OK: "bg-emerald-100 text-emerald-800", CON_DIFERENCIAS: "bg-red-100 text-red-800", DIFERENCIAS_APROBADAS: "bg-orange-100 text-orange-800" };
+export const TIPO_DIFERENCIA: Record<string, string> = {
+  PRECIO: "Precio", CANTIDAD: "Cantidad", NO_RECIBIDO: "No recibido", CUIT: "CUIT", TIPO_COMPROBANTE: "Tipo de comprobante", TOTAL: "Total",
+};

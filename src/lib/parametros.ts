@@ -4,6 +4,7 @@ export const PARAMETROS_DEFAULT: Record<string, { valor: string; descripcion: st
   MIN_COTIZACIONES: { valor: "2", descripcion: "Cotizaciones mínimas cuando el monto supera el umbral" },
   MONTO_MIN_COTIZACIONES: { valor: "500000", descripcion: "Monto (ARS) a partir del cual se exige el mínimo de cotizaciones" },
   TOLERANCIA_REAPROBACION: { valor: "10", descripcion: "% que puede superar la adjudicación al monto aprobado sin volver a aprobar" },
+  TOLERANCIA_PRECIO_FACTURA: { valor: "1", descripcion: "% de diferencia de precio factura vs. OC que se acepta sin alerta" },
   HORAS_SLA_URGENTE: { valor: "24", descripcion: "Horas para resolver la aprobación de una solicitud Urgente" },
   PUNTO_VENTA_OC: { valor: "0001", descripcion: "Prefijo de numeración de órdenes de compra" },
   EMPRESA_NOMBRE: { valor: "ECI Emergencias Médicas", descripcion: "Nombre en la OC" },
