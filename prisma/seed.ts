@@ -1,0 +1,426 @@
+// Datos de ejemplo: sedes de Mendoza, flota, usuarios por rol, catálogo, proveedores ficticios
+// y solicitudes en distintos estados generadas con las mismas reglas de negocio de la app.
+// Todos los nombres, CUIT y patentes son inventados. Contraseña de todos los usuarios: compras123
+process.env.SEED = "1";
+
+import { PrismaClient, type Rol } from "@prisma/client";
+import bcrypt from "bcryptjs";
+import { PARAMETROS_DEFAULT } from "../src/lib/parametros";
+import type { UsuarioSesion } from "../src/lib/permisos";
+import { guardarSolicitud, enviarSolicitud, decidirAprobacion, type ItemInput } from "../src/lib/solicitudes";
+import { pedirCotizaciones, cargarCotizacion, adjudicar, emitirOC, compraDirectaCritica, marcarOCEnviada } from "../src/lib/compras";
+import { registrarRecepcion, validarRecepcion } from "../src/lib/recepcion";
+
+const prisma = new PrismaClient();
+
+function cuit(prefijo: string, dni: string): string {
+  const base = prefijo + dni.padStart(8, "0");
+  const m = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+  const sum = m.reduce((a, w, i) => a + w * Number(base[i]), 0);
+  let dv = 11 - (sum % 11);
+  if (dv === 11) dv = 0;
+  if (dv === 10) dv = 9;
+  return base + dv;
+}
+
+const enDias = (d: number) => new Date(Date.now() + d * 86_400_000);
+
+async function main() {
+  console.log("Limpiando base...");
+  await prisma.$executeRawUnsafe(`
+    TRUNCATE "RecepcionItem","Recepcion","Lote","OrdenCompraItem","OrdenCompra","CotizacionItem","Cotizacion",
+    "Aprobacion","SolicitudItem","Solicitud","ReglaAprobacion","ProductoProveedor","Producto","EvaluacionProveedor",
+    "DocumentoProveedor","ContactoProveedor","Proveedor","_ProveedorCategorias","Categoria","CentroCosto","Area",
+    "UsuarioRol","Notificacion","Comentario","EventoAuditoria","Adjunto","Usuario","UnidadMovil","Sede",
+    "Secuencia","TipoCambio","Parametro" CASCADE`);
+
+  // --- Parámetros y tipo de cambio ---------------------------------------
+  for (const [clave, p] of Object.entries(PARAMETROS_DEFAULT)) await prisma.parametro.create({ data: { clave, ...p } });
+  await prisma.tipoCambio.create({ data: { fecha: enDias(-1), valor: 1450, fuente: "BNA vendedor (valor de ejemplo)" } });
+
+  // --- Sedes y flota -------------------------------------------------------
+  const sedesData = [
+    { key: "central", nombre: "Casa Central", tipo: "CENTRAL", direccion: "Av. San Martín 1200, Ciudad de Mendoza" },
+    { key: "godoy", nombre: "Base Godoy Cruz", tipo: "BASE", direccion: "Perito Moreno 450, Godoy Cruz" },
+    { key: "guaymallen", nombre: "Base Guaymallén", tipo: "BASE", direccion: "Bandera de los Andes 3100, Guaymallén" },
+    { key: "lasheras", nombre: "Base Las Heras", tipo: "BASE", direccion: "San Miguel 1800, Las Heras" },
+    { key: "lujan", nombre: "Base Luján de Cuyo", tipo: "BASE", direccion: "Roque Sáenz Peña 900, Luján de Cuyo" },
+    { key: "maipu", nombre: "Base Maipú", tipo: "BASE", direccion: "Ozamis 650, Maipú" },
+  ] as const;
+  const sede: Record<string, string> = {};
+  for (const s of sedesData) sede[s.key] = (await prisma.sede.create({ data: { nombre: s.nombre, tipo: s.tipo, direccion: s.direccion } })).id;
+
+  const unidadesData = [
+    ["UTIM 01", "AE123KD", "UTIM", "central"], ["UTIM 02", "AE456LM", "UTIM", "godoy"], ["UTIM 03", "AF012PQ", "UTIM", "guaymallen"],
+    ["UTIM 04", "AF345RS", "UTIM", "lasheras"], ["UTIM 05", "AG678TU", "UTIM", "lujan"], ["UTIM 06", "AG901VW", "UTIM", "maipu"],
+    ["UCM 01", "AD234XY", "UCM", "central"], ["UCM 02", "AD567ZA", "UCM", "godoy"],
+    ["UMA 01", "AC890BC", "UMA", "central"], ["UMA 02", "AE111DE", "UMA", "guaymallen"],
+  ] as const;
+  const unidad: Record<string, string> = {};
+  for (const [codigo, dominio, tipo, s] of unidadesData)
+    unidad[codigo] = (await prisma.unidadMovil.create({ data: { codigo, dominio, tipo, sedeId: sede[s] } })).id;
+  await prisma.unidadMovil.update({ where: { id: unidad["UTIM 03"] }, data: { estado: "FUERA_DE_SERVICIO" } });
+
+  // --- Usuarios ------------------------------------------------------------
+  const hash = await bcrypt.hash("compras123", 10);
+  const usuariosData: { key: string; nombre: string; email: string; cargo: string; roles: [Rol, string | null][] }[] = [
+    { key: "admin", nombre: "Admin Sistema", email: "admin@eci.test", cargo: "Administrador del sistema", roles: [["ADMIN", null]] },
+    { key: "compras", nombre: "Carolina Pereyra", email: "compras@eci.test", cargo: "Responsable de compras", roles: [["COMPRAS", null], ["SOLICITANTE", "central"]] },
+    { key: "farmacia", nombre: "Pablo Quiroga", email: "farmacia@eci.test", cargo: "Encargado de farmacia", roles: [["SOLICITANTE", "central"], ["DEPOSITO", "central"]] },
+    { key: "deposito", nombre: "Sofía Videla", email: "deposito@eci.test", cargo: "Auxiliar de farmacia y depósito", roles: [["DEPOSITO", "central"]] },
+    { key: "coordmed", nombre: "Dra. Laura Giménez", email: "coordinacion.medica@eci.test", cargo: "Coordinadora médica", roles: [["SOLICITANTE", null], ["JEFE_AREA", null]] },
+    { key: "flota", nombre: "Diego Ferreyra", email: "flota@eci.test", cargo: "Jefe de flota", roles: [["SOLICITANTE", null], ["JEFE_AREA", null]] },
+    { key: "jefeops", nombre: "Martín Sosa", email: "jefe.operaciones@eci.test", cargo: "Jefe de operaciones", roles: [["JEFE_AREA", null]] },
+    { key: "godoy", nombre: "Lucas Moyano", email: "base.godoycruz@eci.test", cargo: "Jefe de base Godoy Cruz", roles: [["SOLICITANTE", "godoy"], ["DEPOSITO", "godoy"]] },
+    { key: "guaymallen", nombre: "Valeria Ortiz", email: "base.guaymallen@eci.test", cargo: "Jefa de base Guaymallén", roles: [["SOLICITANTE", "guaymallen"], ["DEPOSITO", "guaymallen"]] },
+    { key: "lasheras", nombre: "Gustavo Funes", email: "base.lasheras@eci.test", cargo: "Jefe de base Las Heras", roles: [["SOLICITANTE", "lasheras"], ["DEPOSITO", "lasheras"]] },
+    { key: "gerops", nombre: "Ricardo Lucero", email: "gerencia.operaciones@eci.test", cargo: "Gerente de operaciones", roles: [["GERENTE_OPERACIONES", null]] },
+    { key: "gaf", nombre: "Lic. Andrea Torres", email: "gaf@eci.test", cargo: "Gerente de administración y finanzas", roles: [["GERENTE_AF", null], ["JEFE_AREA", null]] },
+    { key: "direccion", nombre: "Dr. Jorge Castillo", email: "direccion@eci.test", cargo: "Director", roles: [["DIRECCION", null]] },
+    { key: "tesoreria", nombre: "Mariela Aguirre", email: "tesoreria@eci.test", cargo: "Tesorería", roles: [["TESORERIA", null]] },
+  ];
+  const user: Record<string, string> = {};
+  for (const u of usuariosData) {
+    const created = await prisma.usuario.create({
+      data: {
+        nombre: u.nombre, email: u.email, cargo: u.cargo, passwordHash: hash,
+        roles: { create: u.roles.map(([rol, s]) => ({ rol, sedeId: s ? sede[s] : null })) },
+      },
+    });
+    user[u.key] = created.id;
+  }
+  const ses = async (key: string): Promise<UsuarioSesion> => {
+    const u = await prisma.usuario.findUniqueOrThrow({ where: { id: user[key] }, include: { roles: true } });
+    return { id: u.id, nombre: u.nombre, email: u.email, cargo: u.cargo, roles: u.roles.map((r) => ({ rol: r.rol, sedeId: r.sedeId })) };
+  };
+
+  // --- Áreas y centros de costo -------------------------------------------
+  const areasData = [
+    ["Operaciones", "jefeops"], ["Farmacia", "coordmed"], ["Movilidad", "flota"], ["Administración", "gaf"], ["Dirección médica", "coordmed"],
+  ] as const;
+  const area: Record<string, string> = {};
+  for (const [nombre, jefe] of areasData) area[nombre] = (await prisma.area.create({ data: { nombre, jefeId: user[jefe] } })).id;
+  const ccData = [
+    ["CC-100", "Operaciones – Casa Central", "Operaciones", "central"],
+    ["CC-101", "Operaciones – Base Godoy Cruz", "Operaciones", "godoy"],
+    ["CC-102", "Operaciones – Base Guaymallén", "Operaciones", "guaymallen"],
+    ["CC-103", "Operaciones – Base Las Heras", "Operaciones", "lasheras"],
+    ["CC-104", "Operaciones – Base Luján de Cuyo", "Operaciones", "lujan"],
+    ["CC-105", "Operaciones – Base Maipú", "Operaciones", "maipu"],
+    ["CC-200", "Farmacia central", "Farmacia", null],
+    ["CC-300", "Flota y mantenimiento", "Movilidad", null],
+    ["CC-400", "Administración", "Administración", null],
+    ["CC-500", "Equipamiento biomédico", "Dirección médica", null],
+  ] as const;
+  const cc: Record<string, string> = {};
+  for (const [codigo, nombre, a, s] of ccData)
+    cc[codigo] = (await prisma.centroCosto.create({ data: { codigo, nombre, areaId: area[a], sedeId: s ? sede[s] : null } })).id;
+
+  // --- Categorías ----------------------------------------------------------
+  const catData = [
+    ["Medicamentos", true, true, false], ["Descartables e insumos médicos", true, true, false], ["Oxígeno medicinal", true, true, false],
+    ["Equipamiento biomédico", true, false, false], ["Repuestos y servicios de flota", true, false, false], ["Combustible", true, false, false],
+    ["Uniformes", false, false, false], ["Artículos de oficina", false, false, false], ["Servicios técnicos", true, false, true],
+  ] as const;
+  const cat: Record<string, string> = {};
+  for (const [nombre, esCritica, exigeLote, esServicio] of catData)
+    cat[nombre] = (await prisma.categoria.create({ data: { nombre, esCritica, exigeLote, esServicio } })).id;
+
+  // --- Reglas de aprobación (jefe de área siempre + escalamiento por monto) ---
+  await prisma.reglaAprobacion.createMany({
+    data: [
+      { nombre: "Jefe de área", nivel: 1, montoDesde: 0, montoHasta: null, roles: ["JEFE_AREA"] },
+      { nombre: "Gerente de operaciones", nivel: 2, montoDesde: 500000, montoHasta: 2000000, roles: ["GERENTE_OPERACIONES"] },
+      { nombre: "Dirección o gerencia de administración y finanzas", nivel: 3, montoDesde: 2000000, montoHasta: null, roles: ["DIRECCION", "GERENTE_AF"] },
+    ],
+  });
+
+  // --- Productos -------------------------------------------------------------
+  type P = [codigo: string, descripcion: string, um: string, categoria: string, precio: number, controlado?: "PSICOTROPICO" | "ESTUPEFACIENTE"];
+  const productosData: P[] = [
+    ["MED-001", "Adrenalina 1 mg/ml ampolla x 1 ml", "ampolla", "Medicamentos", 1850],
+    ["MED-002", "Amiodarona 150 mg/3 ml ampolla", "ampolla", "Medicamentos", 2900],
+    ["MED-003", "Atropina 1 mg/ml ampolla", "ampolla", "Medicamentos", 1400],
+    ["MED-004", "Furosemida 20 mg/2 ml ampolla", "ampolla", "Medicamentos", 950],
+    ["MED-005", "Salbutamol aerosol 100 mcg x 200 dosis", "unidad", "Medicamentos", 7800],
+    ["MED-006", "Solución fisiológica 0,9 % sachet 500 ml", "sachet", "Medicamentos", 1350],
+    ["MED-007", "Ringer lactato sachet 500 ml", "sachet", "Medicamentos", 1600],
+    ["MED-008", "Dextrosa 5 % sachet 500 ml", "sachet", "Medicamentos", 1500],
+    ["MED-009", "Midazolam 15 mg/3 ml ampolla", "ampolla", "Medicamentos", 3200, "PSICOTROPICO"],
+    ["MED-010", "Diazepam 10 mg/2 ml ampolla", "ampolla", "Medicamentos", 1900, "PSICOTROPICO"],
+    ["MED-011", "Morfina clorhidrato 10 mg/ml ampolla", "ampolla", "Medicamentos", 4100, "ESTUPEFACIENTE"],
+    ["MED-012", "Fentanilo 0,05 mg/ml ampolla x 5 ml", "ampolla", "Medicamentos", 5600, "ESTUPEFACIENTE"],
+    ["DES-001", "Guantes de nitrilo talle M caja x 100", "caja", "Descartables e insumos médicos", 9800],
+    ["DES-002", "Jeringa descartable 10 ml con aguja 21G", "unidad", "Descartables e insumos médicos", 210],
+    ["DES-003", "Catéter intravenoso 18G", "unidad", "Descartables e insumos médicos", 620],
+    ["DES-004", "Catéter intravenoso 20G", "unidad", "Descartables e insumos médicos", 620],
+    ["DES-005", "Equipo de venoclisis macrogotero", "unidad", "Descartables e insumos médicos", 780],
+    ["DES-006", "Máscara de oxígeno con reservorio adulto", "unidad", "Descartables e insumos médicos", 2400],
+    ["DES-007", "Tubo endotraqueal con balón 7,5", "unidad", "Descartables e insumos médicos", 3100],
+    ["DES-008", "Electrodos ECG adulto bolsa x 50", "bolsa", "Descartables e insumos médicos", 6900],
+    ["DES-009", "Gasas estériles 10x10 sobre x 10", "sobre", "Descartables e insumos médicos", 450],
+    ["DES-010", "Collar cervical adulto regulable", "unidad", "Descartables e insumos médicos", 14500],
+    ["OXI-001", "Recarga oxígeno medicinal tubo 1 m³", "recarga", "Oxígeno medicinal", 18000],
+    ["OXI-002", "Recarga oxígeno medicinal tubo 6 m³", "recarga", "Oxígeno medicinal", 62000],
+    ["BIO-001", "Desfibrilador externo automático (DEA)", "unidad", "Equipamiento biomédico", 2950000],
+    ["BIO-002", "Monitor multiparamétrico de transporte", "unidad", "Equipamiento biomédico", 4800000],
+    ["BIO-003", "Respirador de transporte", "unidad", "Equipamiento biomédico", 9500000],
+    ["BIO-004", "Oxímetro de pulso de dedo", "unidad", "Equipamiento biomédico", 38000],
+    ["FLO-001", "Cubierta 225/75 R16 carga reforzada", "unidad", "Repuestos y servicios de flota", 265000],
+    ["FLO-002", "Pastillas de freno delanteras furgón", "juego", "Repuestos y servicios de flota", 98000],
+    ["FLO-003", "Aceite 15W40 bidón 4 l", "bidón", "Repuestos y servicios de flota", 42000],
+    ["FLO-004", "Service de 10.000 km furgón", "servicio", "Repuestos y servicios de flota", 310000],
+    ["COM-001", "Gasoil grado 3", "litro", "Combustible", 1520],
+    ["UNI-001", "Ambo azul marino talle M", "unidad", "Uniformes", 32000],
+    ["UNI-002", "Campera reflectiva alta visibilidad", "unidad", "Uniformes", 89000],
+    ["OFI-001", "Resma papel A4 75 g", "resma", "Artículos de oficina", 7900],
+    ["OFI-002", "Tóner compatible 85A", "unidad", "Artículos de oficina", 24000],
+    ["SER-001", "Mantenimiento preventivo de desfibrilador", "servicio", "Servicios técnicos", 180000],
+    ["SER-002", "Calibración de monitor multiparamétrico", "servicio", "Servicios técnicos", 150000],
+  ];
+  const prod: Record<string, { id: string; descripcion: string; um: string; precio: number }> = {};
+  for (const [codigo, descripcion, um, c, precio, controlado] of productosData) {
+    const p = await prisma.producto.create({
+      data: { codigo, descripcion, unidadMedida: um, categoriaId: cat[c], ultimoPrecio: precio, ultimaMoneda: "ARS", controlado: controlado ?? "NO" },
+    });
+    prod[codigo] = { id: p.id, descripcion, um, precio };
+  }
+
+  // --- Proveedores (ficticios) ------------------------------------------------
+  type Prov = { key: string; razon: string; dni: string; tipo: "30" | "33" | "20"; iva: "RESPONSABLE_INSCRIPTO" | "MONOTRIBUTO"; estado: "APROBADO" | "POTENCIAL" | "SUSPENDIDO"; farmacia?: boolean; cats: string[]; email: string; cond: string; loc: string; docs: [string, number | null][] };
+  const provData: Prov[] = [
+    { key: "andina", razon: "Droguería Andina del Cuyo S.A.", dni: "71234561", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Medicamentos", "Descartables e insumos médicos"], email: "ventas@drogueria-andina.test", cond: "30 días fecha factura", loc: "Godoy Cruz", docs: [["Habilitación ANMAT", 420], ["Seguro de responsabilidad civil", 45]] },
+    { key: "dimemsa", razon: "Distribuidora Médica Mendoza S.R.L.", dni: "71555442", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Descartables e insumos médicos", "Medicamentos"], email: "pedidos@dimemsa.test", cond: "15 días fecha factura", loc: "Ciudad de Mendoza", docs: [["Habilitación ANMAT", 25], ["Constancia de inscripción AFIP", null]] },
+    { key: "farmacia", razon: "Farmacia San Martín Centro S.C.S.", dni: "71888123", tipo: "33", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", farmacia: true, cats: ["Medicamentos"], email: "compras@farmaciasanmartin.test", cond: "Contado", loc: "Ciudad de Mendoza", docs: [["Habilitación Ministerio de Salud Mendoza", 300]] },
+    { key: "oxicuyo", razon: "Oxígeno Cuyo S.A.", dni: "70999311", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Oxígeno medicinal"], email: "atencion@oxigenocuyo.test", cond: "30 días fecha factura", loc: "Las Heras", docs: [["Habilitación ANMAT gases medicinales", -10], ["Certificado de calidad de producto", 180]] },
+    { key: "biomed", razon: "BioMed Electromedicina S.A.", dni: "71444777", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Equipamiento biomédico", "Servicios técnicos"], email: "comercial@biomed-electro.test", cond: "50 % anticipo, saldo a 30 días", loc: "Ciudad de Mendoza", docs: [["Habilitación ANMAT productos médicos", 200]] },
+    { key: "cardiotec", razon: "Cardiotec Equipamiento Médico S.R.L.", dni: "71666001", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Equipamiento biomédico"], email: "ventas@cardiotec.test", cond: "30 días fecha factura", loc: "Córdoba", docs: [["Habilitación ANMAT productos médicos", 90]] },
+    { key: "neumaticos", razon: "Neumáticos Los Andes S.R.L.", dni: "71222333", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Repuestos y servicios de flota"], email: "ventas@neumaticoslosandes.test", cond: "30 días fecha factura", loc: "Guaymallén", docs: [] },
+    { key: "repuestos", razon: "Repuestos Furgones Mendoza S.A.", dni: "71333444", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Repuestos y servicios de flota"], email: "mostrador@repuestosfurgones.test", cond: "15 días fecha factura", loc: "Maipú", docs: [] },
+    { key: "combustibles", razon: "Combustibles del Oeste S.A.", dni: "70888999", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Combustible"], email: "flotas@combustiblesoeste.test", cond: "Cuenta corriente quincenal", loc: "Luján de Cuyo", docs: [] },
+    { key: "textil", razon: "Textil Sanitaria S.R.L.", dni: "71777888", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Uniformes"], email: "ventas@textilsanitaria.test", cond: "30 días fecha factura", loc: "Buenos Aires", docs: [] },
+    { key: "libreria", razon: "Librería Comercial Godoy Cruz", dni: "28456789", tipo: "20", iva: "MONOTRIBUTO", estado: "APROBADO", cats: ["Artículos de oficina"], email: "libreriagc@correo.test", cond: "Contado", loc: "Godoy Cruz", docs: [] },
+    { key: "sbi", razon: "Servicios Biomédicos Integrales S.A.S.", dni: "71999000", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "POTENCIAL", cats: ["Servicios técnicos", "Equipamiento biomédico"], email: "contacto@sbi-biomedicos.test", cond: "30 días fecha factura", loc: "San Juan", docs: [["Habilitación ANMAT productos médicos", 365]] },
+    { key: "medsur", razon: "MedSur Insumos S.R.L.", dni: "71000111", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "SUSPENDIDO", cats: ["Descartables e insumos médicos"], email: "ventas@medsur.test", cond: "30 días fecha factura", loc: "San Rafael", docs: [["Habilitación ANMAT", -40]] },
+  ];
+  const prov: Record<string, string> = {};
+  for (const p of provData) {
+    const created = await prisma.proveedor.create({
+      data: {
+        razonSocial: p.razon, cuit: cuit(p.tipo, p.dni), condicionIva: p.iva, estado: p.estado, esFarmacia: !!p.farmacia,
+        emailOC: p.email, condicionPago: p.cond, localidad: p.loc, domicilio: "Domicilio de ejemplo 123",
+        telefono: "261 400-0000",
+        categorias: { connect: p.cats.map((c) => ({ id: cat[c] })) },
+        contactos: { create: [{ nombre: "Contacto comercial", cargo: "Ventas", email: p.email, telefono: "261 400-0000" }] },
+        documentos: { create: p.docs.map(([tipo, dias]) => ({ tipo, numero: `N° ${Math.floor(1000 + Math.random() * 9000)}`, venceEl: dias === null ? null : enDias(dias) })) },
+      },
+    });
+    prov[p.key] = created.id;
+    if (p.estado !== "POTENCIAL") {
+      const [pl, ca, pr] = p.estado === "SUSPENDIDO" ? [2, 2, 3] : [4, 5, 4];
+      await prisma.evaluacionProveedor.create({
+        data: {
+          proveedorId: created.id, periodo: "2025", fecha: new Date("2025-12-15T12:00:00-03:00"), plazos: pl, calidad: ca, precio: pr,
+          puntaje: (pl + ca + pr) / 3, resultado: p.estado, comite: "Torres, Pereyra, Quiroga",
+          observaciones: p.estado === "SUSPENDIDO" ? "Entregas con vencimientos cortos y habilitación vencida." : null,
+        },
+      });
+    }
+  }
+
+  // --- Solicitudes de ejemplo, con las reglas reales -------------------------
+  const it = (codigo: string, cantidad: number): ItemInput => ({
+    productoId: prod[codigo].id, descripcion: prod[codigo].descripcion, cantidad, unidadMedida: prod[codigo].um,
+    precioEstimado: prod[codigo].precio, moneda: "ARS",
+  });
+  const base = { origen: "PROGRAMADA" as const, fechaNecesaria: enDias(10) };
+  const S = {
+    farmacia: await ses("farmacia"), godoy: await ses("godoy"), guaymallen: await ses("guaymallen"), lasheras: await ses("lasheras"),
+    flota: await ses("flota"), coordmed: await ses("coordmed"), jefeops: await ses("jefeops"), gerops: await ses("gerops"),
+    gaf: await ses("gaf"), direccion: await ses("direccion"), compras: await ses("compras"), deposito: await ses("deposito"),
+  };
+  const pendiente = async (solicitudId: string) =>
+    (await prisma.aprobacion.findFirstOrThrow({ where: { solicitudId, decision: "PENDIENTE" }, orderBy: { nivel: "asc" } })).id;
+
+  console.log("Generando solicitudes de ejemplo...");
+
+  // 1. Borrador de la base Las Heras
+  await guardarSolicitud(S.lasheras, {
+    ...base, sedeId: sede.lasheras, areaId: area.Operaciones, centroCostoId: cc["CC-103"], prioridad: "NORMAL",
+    justificacion: "Reposición mensual de descartables de la base.", items: [it("DES-001", 6), it("DES-009", 40)],
+  });
+
+  // 2. En aprobación, nivel 1 (jefe de operaciones)
+  const s2 = await guardarSolicitud(S.godoy, {
+    ...base, sedeId: sede.godoy, unidadId: unidad["UTIM 02"], areaId: area.Operaciones, centroCostoId: cc["CC-101"], prioridad: "NORMAL",
+    justificacion: "Reposición de caja de medicamentos de UTIM 02.", items: [it("MED-001", 30), it("MED-006", 60), it("DES-003", 50)],
+  });
+  await enviarSolicitud(S.godoy, s2);
+
+  // 3. Urgente en aprobación nivel 2 (gerente de operaciones): uniformes > $500.000
+  const s3 = await guardarSolicitud(S.guaymallen, {
+    ...base, sedeId: sede.guaymallen, areaId: area.Operaciones, centroCostoId: cc["CC-102"], prioridad: "URGENTE", origen: "NECESIDAD_ACTUAL",
+    justificacion: "Ingresan 4 enfermeros nuevos y faltan camperas reflectivas para la guardia nocturna.", items: [it("UNI-002", 8), it("UNI-001", 8)],
+  });
+  await enviarSolicitud(S.guaymallen, s3);
+  await decidirAprobacion(S.jefeops, await pendiente(s3), "APROBADA", "");
+
+  // 4. Observada por la coordinadora médica
+  const s4 = await guardarSolicitud(S.farmacia, {
+    ...base, sedeId: sede.central, areaId: area.Farmacia, centroCostoId: cc["CC-200"], prioridad: "NORMAL",
+    justificacion: "Stock de oxímetros.", items: [it("BIO-004", 10)],
+  });
+  await enviarSolicitud(S.farmacia, s4);
+  await decidirAprobacion(S.coordmed, await pendiente(s4), "OBSERVADA", "¿Para qué bases son? Indicá cuántos por unidad.");
+
+  // 5. Aprobada, lista para cotizar (respirador > $2.000.000: jefe de área + dirección)
+  const s5 = await guardarSolicitud(S.coordmed, {
+    ...base, sedeId: sede.central, areaId: area["Dirección médica"], centroCostoId: cc["CC-500"], prioridad: "NORMAL",
+    justificacion: "Renovación del respirador de transporte de UTIM 01 (equipo con 9 años de uso).", items: [it("BIO-003", 1)],
+  });
+  await enviarSolicitud(S.coordmed, s5);
+  // La coordinadora es jefa de su área: el nivel 1 lo toma el gerente de operaciones.
+  await decidirAprobacion(S.gerops, await pendiente(s5), "APROBADA", "");
+  await decidirAprobacion(S.direccion, await pendiente(s5), "APROBADA", "Prioridad para el primer trimestre.");
+
+  // 6. En cotización con 2 cotizaciones cargadas (descartables > $500.000)
+  const s6 = await guardarSolicitud(S.farmacia, {
+    ...base, sedeId: sede.central, areaId: area.Farmacia, centroCostoId: cc["CC-200"], prioridad: "NORMAL",
+    justificacion: "Compra trimestral de descartables para farmacia central.", items: [it("DES-001", 40), it("DES-002", 1000), it("DES-005", 300)],
+  });
+  await enviarSolicitud(S.farmacia, s6);
+  await decidirAprobacion(S.coordmed, await pendiente(s6), "APROBADA", "");
+  await decidirAprobacion(S.gerops, await pendiente(s6), "APROBADA", "");
+  await pedirCotizaciones(S.compras, s6, [prov.andina, prov.dimemsa], false);
+  const cots6 = await prisma.cotizacion.findMany({ where: { solicitudId: s6 }, include: { items: { include: { solicitudItem: true } } } });
+  for (const [i, c] of cots6.entries()) {
+    const factor = i === 0 ? 0.97 : 1.04;
+    await cargarCotizacion(S.compras, c.id, {
+      moneda: "ARS", plazoEntregaDias: i === 0 ? 5 : 2, condicionPago: i === 0 ? "30 días fecha factura" : "15 días fecha factura", validezDias: 15,
+      numeroProveedor: `P-${1000 + i}`,
+      items: c.items.map((x) => ({ id: x.id, cantidad: Number(x.cantidad), alicuotaIva: 21, precioUnitario: Math.round(Number(x.solicitudItem.precioEstimado) * factor) })),
+    });
+  }
+
+  // 7. OC emitida y enviada, esperando recepción (oxígeno)
+  const s7 = await guardarSolicitud(S.farmacia, {
+    ...base, sedeId: sede.central, areaId: area.Farmacia, centroCostoId: cc["CC-200"], prioridad: "NORMAL",
+    justificacion: "Recarga semanal de tubos de oxígeno.", items: [it("OXI-001", 12), it("OXI-002", 4)],
+  });
+  await enviarSolicitud(S.farmacia, s7);
+  await decidirAprobacion(S.coordmed, await pendiente(s7), "APROBADA", "");
+  await pedirCotizaciones(S.compras, s7, [prov.oxicuyo], false);
+  const c7 = await prisma.cotizacion.findFirstOrThrow({ where: { solicitudId: s7 }, include: { items: { include: { solicitudItem: true } } } });
+  await cargarCotizacion(S.compras, c7.id, {
+    moneda: "ARS", plazoEntregaDias: 1, condicionPago: "30 días fecha factura", validezDias: 7, numeroProveedor: "OX-5521",
+    items: c7.items.map((x) => ({ id: x.id, cantidad: Number(x.cantidad), alicuotaIva: 21, precioUnitario: Number(x.solicitudItem.precioEstimado) })),
+  });
+  await adjudicar(S.compras, c7.id, "");
+  const oc7 = await emitirOC(S.compras, s7, "Entregar en farmacia central, de 8 a 16 h.");
+  await marcarOCEnviada(S.compras, oc7.id);
+
+  // 8. Recibida parcial (medicamentos con lote y vencimiento)
+  const s8 = await guardarSolicitud(S.farmacia, {
+    ...base, sedeId: sede.central, areaId: area.Farmacia, centroCostoId: cc["CC-200"], prioridad: "NORMAL",
+    justificacion: "Reposición de medicamentos de emergencia.", items: [it("MED-002", 40), it("MED-003", 60), it("MED-004", 80)],
+  });
+  await enviarSolicitud(S.farmacia, s8);
+  await decidirAprobacion(S.coordmed, await pendiente(s8), "APROBADA", "");
+  await pedirCotizaciones(S.compras, s8, [prov.andina], false);
+  const c8 = await prisma.cotizacion.findFirstOrThrow({ where: { solicitudId: s8 }, include: { items: { include: { solicitudItem: true } } } });
+  await cargarCotizacion(S.compras, c8.id, {
+    moneda: "ARS", plazoEntregaDias: 3, condicionPago: "30 días fecha factura", validezDias: 10, numeroProveedor: "DA-88213",
+    items: c8.items.map((x) => ({ id: x.id, cantidad: Number(x.cantidad), alicuotaIva: 21, precioUnitario: Number(x.solicitudItem.precioEstimado) })),
+  });
+  await adjudicar(S.compras, c8.id, "");
+  const oc8 = await emitirOC(S.compras, s8, null);
+  const items8 = await prisma.ordenCompraItem.findMany({ where: { ordenId: oc8.id }, orderBy: { descripcion: "asc" } });
+  await registrarRecepcion(S.farmacia, oc8.id, {
+    numeroRemito: "0003-00045123", observaciones: "Falta la furosemida, el proveedor la entrega la semana próxima.",
+    items: items8.map((x, i) => ({
+      ordenItemId: x.id, cantidadRecibida: x.descripcion.startsWith("Furosemida") ? 0 : Number(x.cantidad) - (i === 0 ? 2 : 0),
+      cantidadRechazada: i === 0 ? 2 : 0, motivoRechazo: i === 0 ? "2 ampollas rotas en el embalaje" : null,
+      estadoProducto: "CONFORME", lote: x.descripcion.startsWith("Furosemida") ? null : `L${24000 + i}`, vencimiento: x.descripcion.startsWith("Furosemida") ? null : enDias(400 + i * 30),
+    })),
+  });
+
+  // 9. Crítica: UTIM 03 fuera de servicio por cubiertas; compra directa con aprobación posterior pendiente
+  const s9 = await guardarSolicitud(S.flota, {
+    sedeId: sede.guaymallen, unidadId: unidad["UTIM 03"], areaId: area.Movilidad, centroCostoId: cc["CC-300"], prioridad: "CRITICA", origen: "NECESIDAD_ACTUAL",
+    motivoCritico: "UTIM 03 fuera de servicio: dos cubiertas traseras con corte lateral tras el servicio de anoche.",
+    justificacion: "Reemplazo inmediato de cubiertas traseras para volver a poner la unidad en servicio.", items: [it("FLO-001", 2)],
+  });
+  await enviarSolicitud(S.flota, s9);
+  const it9 = await prisma.solicitudItem.findMany({ where: { solicitudId: s9 } });
+  await compraDirectaCritica(S.compras, s9, prov.neumaticos, {
+    moneda: "ARS", plazoEntregaDias: 0, condicionPago: "30 días fecha factura", validezDias: null, numeroProveedor: "NLA-3301",
+    items: it9.map((x) => ({ id: x.id, cantidad: Number(x.cantidad), alicuotaIva: 21, precioUnitario: 279000 })),
+  }, "Retira el jefe de flota en el local.");
+
+  // 10. Controlados: recepción esperando la segunda validación
+  const s10 = await guardarSolicitud(S.farmacia, {
+    ...base, sedeId: sede.central, areaId: area.Farmacia, centroCostoId: cc["CC-200"], prioridad: "NORMAL",
+    justificacion: "Reposición de psicofármacos para cajas de UTIM (con receta del director médico).", items: [it("MED-009", 20), it("MED-011", 10)],
+  });
+  await prisma.adjunto.create({ data: { entidad: "Solicitud", entidadId: s10, nombre: "receta-psicofarmacos.pdf", ruta: "ejemplo/receta-psicofarmacos.pdf", tamano: 0, subidoPorId: user.farmacia } });
+  await enviarSolicitud(S.farmacia, s10);
+  await decidirAprobacion(S.coordmed, await pendiente(s10), "APROBADA", "");
+  await pedirCotizaciones(S.compras, s10, [prov.farmacia], false);
+  const c10 = await prisma.cotizacion.findFirstOrThrow({ where: { solicitudId: s10 }, include: { items: { include: { solicitudItem: true } } } });
+  await cargarCotizacion(S.compras, c10.id, {
+    moneda: "ARS", plazoEntregaDias: 1, condicionPago: "Contado", validezDias: 5, numeroProveedor: "FSM-771",
+    items: c10.items.map((x) => ({ id: x.id, cantidad: Number(x.cantidad), alicuotaIva: 0, precioUnitario: Number(x.solicitudItem.precioEstimado) })),
+  });
+  await adjudicar(S.compras, c10.id, "");
+  const oc10 = await emitirOC(S.compras, s10, "Psicofármacos: entregar sólo al encargado de farmacia.");
+  const items10 = await prisma.ordenCompraItem.findMany({ where: { ordenId: oc10.id } });
+  await registrarRecepcion(S.farmacia, oc10.id, {
+    numeroRemito: "0001-00012877", observaciones: null,
+    items: items10.map((x, i) => ({
+      ordenItemId: x.id, cantidadRecibida: Number(x.cantidad), cantidadRechazada: 0, motivoRechazo: null, estadoProducto: "CONFORME",
+      lote: `PS${7700 + i}`, vencimiento: enDias(540),
+    })),
+  });
+
+  // 11. Cerrada (artículos de oficina, recibida y cerrada)
+  const s11 = await guardarSolicitud(S.gaf, {
+    ...base, sedeId: sede.central, areaId: area.Administración, centroCostoId: cc["CC-400"], prioridad: "NORMAL",
+    justificacion: "Insumos de oficina para administración.", items: [it("OFI-001", 20), it("OFI-002", 2)],
+  });
+  await enviarSolicitud(S.gaf, s11); // la GAF es jefa de su área: aprueba el gerente de operaciones
+  await decidirAprobacion(S.gerops, await pendiente(s11), "APROBADA", "");
+  await pedirCotizaciones(S.compras, s11, [prov.libreria], false);
+  const c11 = await prisma.cotizacion.findFirstOrThrow({ where: { solicitudId: s11 }, include: { items: { include: { solicitudItem: true } } } });
+  await cargarCotizacion(S.compras, c11.id, {
+    moneda: "ARS", plazoEntregaDias: 1, condicionPago: "Contado", validezDias: 7, numeroProveedor: null,
+    items: c11.items.map((x) => ({ id: x.id, cantidad: Number(x.cantidad), alicuotaIva: 21, precioUnitario: Number(x.solicitudItem.precioEstimado) })),
+  });
+  await adjudicar(S.compras, c11.id, "");
+  const oc11 = await emitirOC(S.compras, s11, null);
+  const items11 = await prisma.ordenCompraItem.findMany({ where: { ordenId: oc11.id } });
+  await registrarRecepcion(S.farmacia, oc11.id, {
+    numeroRemito: "R-2231", observaciones: null,
+    items: items11.map((x) => ({ ordenItemId: x.id, cantidadRecibida: Number(x.cantidad), cantidadRechazada: 0, motivoRechazo: null, estadoProducto: "CONFORME", lote: null, vencimiento: null })),
+  });
+  const { cerrarSolicitud } = await import("../src/lib/compras");
+  await cerrarSolicitud(S.compras, s11, "");
+
+  // 12. Rechazada
+  const s12 = await guardarSolicitud(S.lasheras, {
+    ...base, sedeId: sede.lasheras, areaId: area.Operaciones, centroCostoId: cc["CC-103"], prioridad: "NORMAL",
+    justificacion: "Monitor adicional para la base.", items: [it("BIO-002", 1)],
+  });
+  await enviarSolicitud(S.lasheras, s12);
+  await decidirAprobacion(S.jefeops, await pendiente(s12), "RECHAZADA", "La base ya tiene monitor; se reasigna uno de Casa Central.");
+
+  void validarRecepcion; // disponible para probar desde la app con deposito@eci.test
+  console.log("Listo. Usuarios de prueba (contraseña compras123):");
+  for (const u of usuariosData) console.log(`  ${u.email.padEnd(34)} ${u.cargo}`);
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());

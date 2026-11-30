@@ -1,0 +1,639 @@
+// Modelo de datos del MVP de Compras.
+// Ver el documento "Compras: modelo de datos y estados de la solicitud".
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Rol {
+  SOLICITANTE
+  COMPRAS
+  JEFE_AREA
+  GERENTE_OPERACIONES
+  DIRECCION
+  GERENTE_AF
+  DEPOSITO
+  TESORERIA
+  ADMIN
+}
+
+enum TipoSede {
+  CENTRAL
+  BASE
+}
+
+enum TipoUnidad {
+  UTIM
+  UCM
+  UMA
+  CMD
+}
+
+enum EstadoUnidad {
+  OPERATIVA
+  FUERA_DE_SERVICIO
+  EN_TALLER
+}
+
+enum Controlado {
+  NO
+  PSICOTROPICO
+  ESTUPEFACIENTE
+}
+
+enum Moneda {
+  ARS
+  USD
+}
+
+enum CondicionIva {
+  RESPONSABLE_INSCRIPTO
+  MONOTRIBUTO
+  EXENTO
+  CONSUMIDOR_FINAL
+}
+
+enum EstadoProveedor {
+  POTENCIAL
+  APROBADO
+  SUSPENDIDO
+  BAJA
+}
+
+enum Prioridad {
+  NORMAL
+  URGENTE
+  CRITICA
+}
+
+enum Origen {
+  PROGRAMADA
+  NECESIDAD_ACTUAL
+}
+
+enum EstadoSolicitud {
+  BORRADOR
+  EN_APROBACION
+  OBSERVADA
+  RECHAZADA
+  APROBADA
+  COMPRA_CRITICA
+  EN_COTIZACION
+  ADJUDICADA
+  OC_EMITIDA
+  RECIBIDA_PARCIAL
+  RECIBIDA
+  CERRADA
+  CANCELADA
+}
+
+enum EstadoPosterior {
+  NO_APLICA
+  PENDIENTE
+  RATIFICADA
+  OBJETADA
+}
+
+enum Decision {
+  PENDIENTE
+  APROBADA
+  RECHAZADA
+  OBSERVADA
+}
+
+enum EstadoCotizacion {
+  PEDIDA
+  RECIBIDA
+  DESCARTADA
+  ELEGIDA
+}
+
+enum EstadoOC {
+  BORRADOR
+  EMITIDA
+  ENVIADA
+  RECIBIDA_PARCIAL
+  RECIBIDA
+  ANULADA
+}
+
+enum EstadoProducto {
+  CONFORME
+  DANADO
+  CADENA_FRIO_ROTA
+  VENCIDO
+  OTRO
+}
+
+// ---------------------------------------------------------------------------
+// Organización y acceso
+// ---------------------------------------------------------------------------
+
+model Sede {
+  id           String         @id @default(cuid())
+  nombre       String         @unique
+  tipo         TipoSede
+  direccion    String?
+  activa       Boolean        @default(true)
+  unidades     UnidadMovil[]
+  roles        UsuarioRol[]
+  centros      CentroCosto[]
+  solicitudes  Solicitud[]
+  ordenes      OrdenCompra[]
+  recepciones  Recepcion[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+}
+
+model UnidadMovil {
+  id          String       @id @default(cuid())
+  codigo      String       @unique // ej. "UTIM 03"
+  dominio     String       @unique // patente
+  tipo        TipoUnidad
+  estado      EstadoUnidad @default(OPERATIVA)
+  sedeId      String
+  sede        Sede         @relation(fields: [sedeId], references: [id])
+  solicitudes Solicitud[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model Area {
+  id          String        @id @default(cuid())
+  nombre      String        @unique
+  jefeId      String?
+  jefe        Usuario?      @relation("JefeArea", fields: [jefeId], references: [id])
+  centros     CentroCosto[]
+  solicitudes Solicitud[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model CentroCosto {
+  id          String      @id @default(cuid())
+  codigo      String      @unique
+  nombre      String
+  areaId      String
+  area        Area        @relation(fields: [areaId], references: [id])
+  sedeId      String?
+  sede        Sede?       @relation(fields: [sedeId], references: [id])
+  activo      Boolean     @default(true)
+  solicitudes Solicitud[]
+}
+
+model Usuario {
+  id              String         @id @default(cuid())
+  nombre          String
+  email           String         @unique
+  passwordHash    String
+  cargo           String?
+  activo          Boolean        @default(true)
+  roles           UsuarioRol[]
+  areasQueDirige  Area[]         @relation("JefeArea")
+  solicitudes     Solicitud[]    @relation("Solicitante")
+  aprobaciones    Aprobacion[]
+  recepciones     Recepcion[]    @relation("Recibio")
+  validaciones    Recepcion[]    @relation("Valido")
+  notificaciones  Notificacion[]
+  comentarios     Comentario[]
+  eventos         EventoAuditoria[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}
+
+/// Rol de un usuario. sedeId vacío = el rol vale para todas las sedes.
+model UsuarioRol {
+  id        String  @id @default(cuid())
+  usuarioId String
+  usuario   Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  rol       Rol
+  sedeId    String?
+  sede      Sede?   @relation(fields: [sedeId], references: [id])
+
+  @@unique([usuarioId, rol, sedeId])
+}
+
+// ---------------------------------------------------------------------------
+// Catálogo
+// ---------------------------------------------------------------------------
+
+model Categoria {
+  id                String            @id @default(cuid())
+  nombre            String            @unique
+  padreId           String?
+  padre             Categoria?        @relation("Subcategorias", fields: [padreId], references: [id])
+  hijas             Categoria[]       @relation("Subcategorias")
+  esCritica         Boolean           @default(false)
+  exigeLote         Boolean           @default(false) // lote + vencimiento en recepción
+  esServicio        Boolean           @default(false)
+  productos         Producto[]
+  proveedores       Proveedor[]       @relation("ProveedorCategorias")
+  reglas            ReglaAprobacion[]
+}
+
+model Producto {
+  id              String              @id @default(cuid())
+  codigo          String              @unique
+  descripcion     String
+  unidadMedida    String
+  categoriaId     String
+  categoria       Categoria           @relation(fields: [categoriaId], references: [id])
+  controlado      Controlado          @default(NO)
+  ultimoPrecio    Decimal?            @db.Decimal(14, 2)
+  ultimaMoneda    Moneda?
+  activo          Boolean             @default(true)
+  proveedores     ProductoProveedor[]
+  itemsSolicitud  SolicitudItem[]
+  itemsOC         OrdenCompraItem[]
+  lotes           Lote[]
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+}
+
+model ProductoProveedor {
+  id               String    @id @default(cuid())
+  productoId       String
+  producto         Producto  @relation(fields: [productoId], references: [id], onDelete: Cascade)
+  proveedorId      String
+  proveedor        Proveedor @relation(fields: [proveedorId], references: [id], onDelete: Cascade)
+  codigoProveedor  String?
+  ultimoPrecio     Decimal?  @db.Decimal(14, 2)
+  moneda           Moneda    @default(ARS)
+  fechaPrecio      DateTime?
+
+  @@unique([productoId, proveedorId])
+}
+
+// ---------------------------------------------------------------------------
+// Proveedores
+// ---------------------------------------------------------------------------
+
+model Proveedor {
+  id               String                @id @default(cuid())
+  razonSocial      String
+  nombreFantasia   String?
+  cuit             String                @unique // 11 dígitos, sin guiones
+  condicionIva     CondicionIva
+  domicilio        String?
+  localidad        String?
+  emailOC          String?
+  telefono         String?
+  estado           EstadoProveedor       @default(POTENCIAL)
+  esFarmacia       Boolean               @default(false)
+  condicionPago    String?               // ej. "30 días fecha factura"
+  observaciones    String?
+  categorias       Categoria[]           @relation("ProveedorCategorias")
+  contactos        ContactoProveedor[]
+  documentos       DocumentoProveedor[]
+  evaluaciones     EvaluacionProveedor[]
+  productos        ProductoProveedor[]
+  cotizaciones     Cotizacion[]
+  ordenes          OrdenCompra[]
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+}
+
+model ContactoProveedor {
+  id          String    @id @default(cuid())
+  proveedorId String
+  proveedor   Proveedor @relation(fields: [proveedorId], references: [id], onDelete: Cascade)
+  nombre      String
+  cargo       String?
+  telefono    String?
+  email       String?
+}
+
+model DocumentoProveedor {
+  id          String    @id @default(cuid())
+  proveedorId String
+  proveedor   Proveedor @relation(fields: [proveedorId], references: [id], onDelete: Cascade)
+  tipo        String    // Habilitación ANMAT, Seguro, Certificado, Constancia AFIP...
+  numero      String?
+  venceEl     DateTime?
+  archivo     String?
+  createdAt   DateTime  @default(now())
+}
+
+/// Evaluación anual del comité (RI-12). Puntajes de 1 a 5.
+model EvaluacionProveedor {
+  id            String    @id @default(cuid())
+  proveedorId   String
+  proveedor     Proveedor @relation(fields: [proveedorId], references: [id], onDelete: Cascade)
+  fecha         DateTime  @default(now())
+  periodo       String    // ej. "2026"
+  plazos        Int
+  calidad       Int
+  precio        Int
+  puntaje       Decimal   @db.Decimal(3, 2)
+  resultado     EstadoProveedor
+  comite        String?
+  observaciones String?
+}
+
+// ---------------------------------------------------------------------------
+// Solicitud y aprobación
+// ---------------------------------------------------------------------------
+
+model Solicitud {
+  id                 String          @id @default(cuid())
+  numero             String          @unique // SC-2026-00001
+  solicitanteId      String
+  solicitante        Usuario         @relation("Solicitante", fields: [solicitanteId], references: [id])
+  sedeId             String
+  sede               Sede            @relation(fields: [sedeId], references: [id])
+  unidadId           String?
+  unidad             UnidadMovil?    @relation(fields: [unidadId], references: [id])
+  areaId             String
+  area               Area            @relation(fields: [areaId], references: [id])
+  centroCostoId      String
+  centroCosto        CentroCosto     @relation(fields: [centroCostoId], references: [id])
+  prioridad          Prioridad       @default(NORMAL)
+  origen             Origen          @default(NECESIDAD_ACTUAL)
+  justificacion      String
+  motivoCritico      String?
+  fechaNecesaria     DateTime?
+  montoEstimado      Decimal         @default(0) @db.Decimal(14, 2) // en ARS, sin IVA
+  montoAprobado      Decimal?        @db.Decimal(14, 2)
+  tipoCambio         Decimal?        @db.Decimal(12, 4)
+  estado             EstadoSolicitud @default(BORRADOR)
+  estadoPosterior    EstadoPosterior @default(NO_APLICA)
+  enviadaEl          DateTime?
+  aprobadaEl         DateTime?
+  items              SolicitudItem[]
+  aprobaciones       Aprobacion[]
+  cotizaciones       Cotizacion[]
+  ordenes            OrdenCompra[]
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@index([estado])
+  @@index([sedeId])
+}
+
+model SolicitudItem {
+  id              String            @id @default(cuid())
+  solicitudId     String
+  solicitud       Solicitud         @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
+  productoId      String?
+  producto        Producto?         @relation(fields: [productoId], references: [id])
+  descripcion     String            // copia del catálogo o texto libre
+  cantidad        Decimal           @db.Decimal(12, 2)
+  unidadMedida    String
+  precioEstimado  Decimal?          @db.Decimal(14, 2)
+  moneda          Moneda            @default(ARS)
+  itemsCotizacion CotizacionItem[]
+  itemsOC         OrdenCompraItem[]
+}
+
+/// Un nivel del circuito. Aplica cuando el monto estimado (ARS) está en
+/// (montoDesde, montoHasta] y, si tiene categoría, cuando algún ítem es de esa categoría.
+/// JEFE_AREA se resuelve con el jefe del área de la solicitud.
+model ReglaAprobacion {
+  id          String       @id @default(cuid())
+  nombre      String
+  nivel       Int
+  montoDesde  Decimal      @default(0) @db.Decimal(14, 2)
+  montoHasta  Decimal?     @db.Decimal(14, 2)
+  categoriaId String?
+  categoria   Categoria?   @relation(fields: [categoriaId], references: [id])
+  roles       Rol[]        // cualquiera de estos roles puede aprobar
+  activa      Boolean      @default(true)
+  aprobaciones Aprobacion[]
+}
+
+model Aprobacion {
+  id           String           @id @default(cuid())
+  solicitudId  String
+  solicitud    Solicitud        @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
+  reglaId      String?
+  regla        ReglaAprobacion? @relation(fields: [reglaId], references: [id])
+  nivel        Int
+  nombre       String
+  roles        Rol[]
+  aprobadorId  String?          // si es JEFE_AREA, se fija al crear
+  aprobador    Usuario?         @relation(fields: [aprobadorId], references: [id])
+  decision     Decision         @default(PENDIENTE)
+  comentario   String?
+  esPosterior  Boolean          @default(false)
+  ronda        Int              @default(1) // se incrementa al reenviar o reaprobar
+  decididaEl   DateTime?
+  createdAt    DateTime         @default(now())
+
+  @@index([solicitudId, ronda])
+}
+
+// ---------------------------------------------------------------------------
+// Cotización y orden de compra
+// ---------------------------------------------------------------------------
+
+model Cotizacion {
+  id                    String           @id @default(cuid())
+  solicitudId           String
+  solicitud             Solicitud        @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
+  proveedorId           String
+  proveedor             Proveedor        @relation(fields: [proveedorId], references: [id])
+  estado                EstadoCotizacion @default(PEDIDA)
+  moneda                Moneda           @default(ARS)
+  plazoEntregaDias      Int?
+  condicionPago         String?
+  validezDias           Int?
+  numeroProveedor       String?
+  neto                  Decimal?         @db.Decimal(14, 2) // sin IVA: se usa para comparar y aprobar
+  total                 Decimal?         @db.Decimal(14, 2) // con IVA, en la moneda de la cotización
+  justificacionEleccion String?
+  pedidaEl              DateTime         @default(now())
+  recibidaEl            DateTime?
+  items                 CotizacionItem[]
+  orden                 OrdenCompra?
+
+  @@unique([solicitudId, proveedorId])
+}
+
+model CotizacionItem {
+  id              String        @id @default(cuid())
+  cotizacionId    String
+  cotizacion      Cotizacion    @relation(fields: [cotizacionId], references: [id], onDelete: Cascade)
+  solicitudItemId String
+  solicitudItem   SolicitudItem @relation(fields: [solicitudItemId], references: [id], onDelete: Cascade)
+  cantidad        Decimal       @db.Decimal(12, 2)
+  precioUnitario  Decimal       @db.Decimal(14, 2) // sin IVA
+  alicuotaIva     Decimal       @default(21) @db.Decimal(5, 2)
+}
+
+model OrdenCompra {
+  id              String            @id @default(cuid())
+  numero          String            @unique // OC-0001-00000001
+  solicitudId     String
+  solicitud       Solicitud         @relation(fields: [solicitudId], references: [id])
+  cotizacionId    String?           @unique
+  cotizacion      Cotizacion?       @relation(fields: [cotizacionId], references: [id])
+  proveedorId     String
+  proveedor       Proveedor         @relation(fields: [proveedorId], references: [id])
+  sedeEntregaId   String
+  sedeEntrega     Sede              @relation(fields: [sedeEntregaId], references: [id])
+  moneda          Moneda            @default(ARS)
+  tipoCambio      Decimal?          @db.Decimal(12, 4)
+  subtotal        Decimal           @db.Decimal(14, 2)
+  iva             Decimal           @db.Decimal(14, 2)
+  total           Decimal           @db.Decimal(14, 2)
+  condicionPago   String?
+  plazoEntregaDias Int?
+  observaciones   String?
+  estado          EstadoOC          @default(EMITIDA)
+  emitidaEl       DateTime          @default(now())
+  enviadaEl       DateTime?
+  motivoAnulacion String?
+  items           OrdenCompraItem[]
+  recepciones     Recepcion[]
+}
+
+model OrdenCompraItem {
+  id              String          @id @default(cuid())
+  ordenId         String
+  orden           OrdenCompra     @relation(fields: [ordenId], references: [id], onDelete: Cascade)
+  solicitudItemId String?
+  solicitudItem   SolicitudItem?  @relation(fields: [solicitudItemId], references: [id])
+  productoId      String?
+  producto        Producto?       @relation(fields: [productoId], references: [id])
+  descripcion     String
+  unidadMedida    String
+  cantidad        Decimal         @db.Decimal(12, 2)
+  precioUnitario  Decimal         @db.Decimal(14, 2)
+  alicuotaIva     Decimal         @default(21) @db.Decimal(5, 2)
+  cantidadRecibida Decimal        @default(0) @db.Decimal(12, 2)
+  recepciones     RecepcionItem[]
+}
+
+// ---------------------------------------------------------------------------
+// Recepción
+// ---------------------------------------------------------------------------
+
+model Recepcion {
+  id              String          @id @default(cuid())
+  ordenId         String
+  orden           OrdenCompra     @relation(fields: [ordenId], references: [id])
+  sedeId          String
+  sede            Sede            @relation(fields: [sedeId], references: [id])
+  numeroRemito    String?
+  fecha           DateTime        @default(now())
+  recibioId       String
+  recibio         Usuario         @relation("Recibio", fields: [recibioId], references: [id])
+  validoId        String?         // segundo validador (controlados)
+  valido          Usuario?        @relation("Valido", fields: [validoId], references: [id])
+  validadaEl      DateTime?
+  requiereValidacion Boolean      @default(false)
+  observaciones   String?
+  items           RecepcionItem[]
+}
+
+model RecepcionItem {
+  id                String         @id @default(cuid())
+  recepcionId       String
+  recepcion         Recepcion      @relation(fields: [recepcionId], references: [id], onDelete: Cascade)
+  ordenItemId       String
+  ordenItem         OrdenCompraItem @relation(fields: [ordenItemId], references: [id])
+  cantidadRecibida  Decimal        @db.Decimal(12, 2)
+  cantidadRechazada Decimal        @default(0) @db.Decimal(12, 2)
+  motivoRechazo     String?
+  estadoProducto    EstadoProducto @default(CONFORME)
+  loteId            String?
+  lote              Lote?          @relation(fields: [loteId], references: [id])
+}
+
+model Lote {
+  id          String          @id @default(cuid())
+  productoId  String
+  producto    Producto        @relation(fields: [productoId], references: [id])
+  numero      String
+  vencimiento DateTime
+  items       RecepcionItem[]
+
+  @@unique([productoId, numero])
+}
+
+// ---------------------------------------------------------------------------
+// Transversales
+// ---------------------------------------------------------------------------
+
+/// entidad = "Solicitud" | "OrdenCompra" | "Proveedor" | ...
+model Adjunto {
+  id          String   @id @default(cuid())
+  entidad     String
+  entidadId   String
+  nombre      String
+  ruta        String
+  tamano      Int
+  subidoPorId String
+  createdAt   DateTime @default(now())
+
+  @@index([entidad, entidadId])
+}
+
+model Comentario {
+  id        String   @id @default(cuid())
+  entidad   String
+  entidadId String
+  autorId   String
+  autor     Usuario  @relation(fields: [autorId], references: [id])
+  texto     String
+  createdAt DateTime @default(now())
+
+  @@index([entidad, entidadId])
+}
+
+model EventoAuditoria {
+  id             String   @id @default(cuid())
+  entidad        String
+  entidadId      String
+  usuarioId      String?
+  usuario        Usuario? @relation(fields: [usuarioId], references: [id])
+  accion         String
+  estadoAnterior String?
+  estadoNuevo    String?
+  detalle        Json?
+  ip             String?
+  createdAt      DateTime @default(now())
+
+  @@index([entidad, entidadId])
+}
+
+model Notificacion {
+  id           String   @id @default(cuid())
+  usuarioId    String
+  usuario      Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  titulo       String
+  mensaje      String
+  url          String?
+  leida        Boolean  @default(false)
+  emailEnviado Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([usuarioId, leida])
+}
+
+model Secuencia {
+  id     String @id // ej. "SC-2026", "OC-0001"
+  ultimo Int    @default(0)
+}
+
+model TipoCambio {
+  id     String   @id @default(cuid())
+  fecha  DateTime @unique @db.Date
+  valor  Decimal  @db.Decimal(12, 4)
+  fuente String   @default("BNA vendedor")
+}
+
+model Parametro {
+  clave       String @id
+  valor       String
+  descripcion String?
+}

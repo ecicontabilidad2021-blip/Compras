@@ -1,0 +1,27 @@
+import { prisma } from "./db";
+
+export const PARAMETROS_DEFAULT: Record<string, { valor: string; descripcion: string }> = {
+  MIN_COTIZACIONES: { valor: "2", descripcion: "Cotizaciones mínimas cuando el monto supera el umbral" },
+  MONTO_MIN_COTIZACIONES: { valor: "500000", descripcion: "Monto (ARS) a partir del cual se exige el mínimo de cotizaciones" },
+  TOLERANCIA_REAPROBACION: { valor: "10", descripcion: "% que puede superar la adjudicación al monto aprobado sin volver a aprobar" },
+  HORAS_SLA_URGENTE: { valor: "24", descripcion: "Horas para resolver la aprobación de una solicitud Urgente" },
+  PUNTO_VENTA_OC: { valor: "0001", descripcion: "Prefijo de numeración de órdenes de compra" },
+  EMPRESA_NOMBRE: { valor: "ECI Emergencias Médicas", descripcion: "Nombre en la OC" },
+  EMPRESA_CUIT: { valor: "30-00000000-0", descripcion: "CUIT de la empresa en la OC" },
+  EMPRESA_DOMICILIO: { valor: "Mendoza, Argentina", descripcion: "Domicilio en la OC" },
+};
+
+export async function getParametro(clave: string): Promise<string> {
+  const p = await prisma.parametro.findUnique({ where: { clave } });
+  return p?.valor ?? PARAMETROS_DEFAULT[clave]?.valor ?? "";
+}
+
+export async function getParametroNum(clave: string): Promise<number> {
+  return Number(await getParametro(clave)) || 0;
+}
+
+/** Tipo de cambio vigente (el último cargado hasta hoy). */
+export async function tipoCambioVigente(): Promise<number | null> {
+  const tc = await prisma.tipoCambio.findFirst({ where: { fecha: { lte: new Date() } }, orderBy: { fecha: "desc" } });
+  return tc ? Number(tc.valor) : null;
+}

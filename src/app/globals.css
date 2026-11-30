@@ -1,26 +1,29 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  @apply bg-slate-50 text-slate-900 antialiased;
+}
+
+@utility card { @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm; }
+@utility btn { @apply inline-flex items-center justify-center gap-1 rounded-lg px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
+@utility btn-primary { @apply btn bg-sky-700 text-white hover:bg-sky-800; }
+@utility btn-secondary { @apply btn border border-slate-300 bg-white text-slate-800 hover:bg-slate-50; }
+@utility btn-danger { @apply btn bg-red-600 text-white hover:bg-red-700; }
+@utility btn-success { @apply btn bg-emerald-600 text-white hover:bg-emerald-700; }
+@utility btn-warning { @apply btn bg-amber-500 text-white hover:bg-amber-600; }
+@utility input { @apply block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-sky-600 focus:ring-1 focus:ring-sky-600 focus:outline-none; }
+@utility label { @apply mb-1 block text-xs font-semibold tracking-wide text-slate-600 uppercase; }
+@utility badge { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap; }
+@utility h1 { @apply text-xl font-bold text-slate-900 sm:text-2xl; }
+@utility h2 { @apply mb-3 text-base font-semibold text-slate-800; }
+@utility link { @apply text-sky-700 hover:underline; }
+@utility tbl {
+  @apply w-full text-sm;
+  & th { @apply border-b border-slate-200 px-3 py-2 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase; }
+  & td { @apply border-b border-slate-100 px-3 py-2 align-top; }
+  & tr:hover td { @apply bg-slate-50; }
 }

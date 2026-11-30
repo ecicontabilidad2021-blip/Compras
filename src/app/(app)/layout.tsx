@@ -1,0 +1,32 @@
+import { Nav, type NavItem } from "@/components/Nav";
+import { requireUsuario, tieneRol, sedesVisibles } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { logout } from "../actions/auth";
+import { aprobacionesPendientesDe } from "@/lib/consultas";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const u = await requireUsuario();
+  const [noLeidas, pendientes] = await Promise.all([
+    prisma.notificacion.count({ where: { usuarioId: u.id, leida: false } }),
+    aprobacionesPendientesDe(u).then((x) => x.length),
+  ]);
+  const sedes = sedesVisibles(u);
+  const porRecibir = tieneRol(u, "DEPOSITO", "ADMIN")
+    ? await prisma.ordenCompra.count({ where: { estado: { in: ["EMITIDA", "ENVIADA", "RECIBIDA_PARCIAL"] }, ...(sedes ? { sedeEntregaId: { in: sedes } } : {}) } })
+    : 0;
+  const items: NavItem[] = [
+    { href: "/", label: "Inicio" },
+    { href: "/solicitudes", label: "Solicitudes" },
+    { href: "/aprobaciones", label: "Aprobaciones", badge: pendientes },
+  ];
+  if (tieneRol(u, "COMPRAS", "ADMIN", "TESORERIA", "GERENTE_AF", "DIRECCION", "GERENTE_OPERACIONES", "DEPOSITO")) items.push({ href: "/ordenes", label: "Órdenes de compra" });
+  if (tieneRol(u, "DEPOSITO", "ADMIN")) items.push({ href: "/recepciones", label: "Recepciones", badge: porRecibir });
+  items.push({ href: "/proveedores", label: "Proveedores" }, { href: "/catalogo", label: "Catálogo" });
+  if (tieneRol(u, "ADMIN")) items.push({ href: "/admin", label: "Administración" });
+  return (
+    <div className="min-h-screen">
+      <Nav items={items} usuario={u.nombre} cargo={u.cargo} noLeidas={noLeidas} logout={logout} />
+      <div className="lg:pl-60"><main className="mx-auto max-w-7xl p-4 lg:p-8">{children}</main></div>
+    </div>
+  );
+}

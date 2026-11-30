@@ -1,0 +1,362 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireUsuario, tieneRol } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { puedeVerSolicitud } from "@/lib/consultas";
+import { nivelEnCurso, puedeDecidir, ESTADOS_CANCELABLES } from "@/lib/solicitudes";
+import { totalPesos } from "@/lib/compras";
+import { getParametroNum, tipoCambioVigente } from "@/lib/parametros";
+import { DECISION, ESTADO_COTIZACION, ESTADO_OC, ESTADO_POSTERIOR, ESTADO_PROVEEDOR, ORIGEN, ROL } from "@/lib/labels";
+import { fecha, fechaHora, money, qty } from "@/lib/format";
+import { EstadoBadge, PrioridadBadge, PageHeader, Field, Alerta, Badge } from "@/components/ui";
+import { ActionForm, Submit } from "@/components/forms";
+import { Adjuntos, Comentarios, Historial } from "@/components/Documento";
+import { enviarAction, decidirAction, cancelarAction } from "@/app/actions/solicitudes";
+import {
+  pedirCotizacionesAction, descartarCotizacionAction, adjudicarAction, emitirOCAction, cerrarAction,
+} from "@/app/actions/compras";
+
+export default async function SolicitudDetalle({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const u = await requireUsuario();
+  if (!(await puedeVerSolicitud(u, id))) notFound();
+  const s = await prisma.solicitud.findUnique({
+    where: { id },
+    include: {
+      sede: true, unidad: true, area: { include: { jefe: true } }, centroCosto: true, solicitante: true,
+      items: { include: { producto: { include: { categoria: true } } } },
+      aprobaciones: { include: { aprobador: true }, orderBy: [{ esPosterior: "asc" }, { ronda: "asc" }, { nivel: "asc" }] },
+      cotizaciones: { include: { proveedor: { include: { evaluaciones: { orderBy: { fecha: "desc" }, take: 1 } } }, items: true }, orderBy: { pedidaEl: "asc" } },
+      ordenes: { include: { proveedor: true }, orderBy: { emitidaEl: "asc" } },
+    },
+  });
+  if (!s) notFound();
+
+  const path = `/solicitudes/${s.id}`;
+  const esDueno = s.solicitanteId === u.id;
+  const esCompras = tieneRol(u, "COMPRAS", "ADMIN");
+  const tc = await tipoCambioVigente();
+  const umbral = await getParametroNum("MONTO_MIN_COTIZACIONES");
+  const minCot = await getParametroNum("MIN_COTIZACIONES");
+  const enCurso = [...(s.estado === "EN_APROBACION" ? nivelEnCurso(s.aprobaciones, false) : []), ...(s.estadoPosterior === "PENDIENTE" ? nivelEnCurso(s.aprobaciones, true) : [])];
+  const misDecisiones = enCurso.filter((a) => puedeDecidir(u, a, s.solicitanteId));
+  const cancelable = (ESTADOS_CANCELABLES as readonly string[]).includes(s.estado) && !s.ordenes.some((o) => o.estado !== "ANULADA") && (esDueno || esCompras);
+
+  // Proveedores sugeridos: los que proveen alguna categoría de los ítems.
+  const categorias = [...new Set(s.items.map((i) => i.producto?.categoriaId).filter(Boolean) as string[])];
+  const proveedores = esCompras && ["APROBADA", "COMPRA_CRITICA", "EN_COTIZACION"].includes(s.estado)
+    ? await prisma.proveedor.findMany({
+        where: { estado: { in: ["APROBADO", "POTENCIAL"] }, id: { notIn: s.cotizaciones.map((c) => c.proveedorId) } },
+        include: { categorias: true }, orderBy: { razonSocial: "asc" },
+      })
+    : [];
+  const sugeridos = proveedores.filter((p) => !categorias.length || p.categorias.some((c) => categorias.includes(c.id)));
+  const otros = proveedores.filter((p) => !sugeridos.includes(p));
+
+  const vivas = s.cotizaciones.filter((c) => c.estado === "RECIBIDA" || c.estado === "ELEGIDA");
+  const minPorItem = new Map(s.items.map((it) => {
+    const precios = vivas.map((c) => {
+      const ci = c.items.find((x) => x.solicitudItemId === it.id);
+      return ci && Number(ci.precioUnitario) > 0 ? Number(ci.precioUnitario) * (c.moneda === "USD" ? tc ?? 0 : 1) : Infinity;
+    });
+    return [it.id, Math.min(...precios)];
+  }));
+  const minTotal = Math.min(...vivas.map((c) => totalPesos(c, tc)));
+  const rondas = [...new Set(s.aprobaciones.map((a) => `${a.esPosterior ? "P" : "N"}${a.ronda}`))];
+
+  return (
+    <>
+      <PageHeader
+        title={<span className="flex flex-wrap items-center gap-2">{s.numero} <EstadoBadge estado={s.estado} /> <PrioridadBadge prioridad={s.prioridad} /></span>}
+        subtitle={<>Creada el {fechaHora(s.createdAt)} por {s.solicitante.nombre}</>}
+        actions={
+          <>
+            {esDueno && ["BORRADOR", "OBSERVADA"].includes(s.estado) && <Link href={`${path}/editar`} className="btn-secondary">Editar</Link>}
+            {esDueno && ["BORRADOR", "OBSERVADA"].includes(s.estado) && (
+              <ActionForm action={enviarAction}>
+                <input type="hidden" name="id" value={s.id} />
+                <Submit className={s.prioridad === "CRITICA" ? "btn-danger" : "btn-primary"}>{s.estado === "OBSERVADA" ? "Reenviar a aprobación" : "Enviar a aprobación"}</Submit>
+              </ActionForm>
+            )}
+          </>
+        }
+      />
+
+      <div className="space-y-4">
+        {s.prioridad === "CRITICA" && (
+          <Alerta tipo="error">
+            <b>Compra crítica{s.unidad ? `: ${s.unidad.codigo}` : ""}.</b> {s.motivoCritico}
+            {s.estadoPosterior !== "NO_APLICA" && <div className="mt-1"><b>Aprobación posterior:</b> {ESTADO_POSTERIOR[s.estadoPosterior]}</div>}
+          </Alerta>
+        )}
+
+        {misDecisiones.map((a) => (
+          <div key={a.id} className="card border-amber-300 bg-amber-50">
+            <h2 className="h2">{a.esPosterior ? "Ratificación de compra crítica" : "Tu aprobación"}: nivel {a.nivel} · {a.nombre}</h2>
+            <p className="mb-2 text-sm">Monto estimado: <b>{money(s.montoEstimado)}</b> sin IVA.</p>
+            <ActionForm action={decidirAction} className="space-y-2">
+              <input type="hidden" name="aprobacionId" value={a.id} />
+              <input type="hidden" name="solicitudId" value={s.id} />
+              <textarea name="comentario" className="input" rows={2} placeholder="Comentario (obligatorio para observar o rechazar)" />
+              <div className="flex flex-wrap gap-2">
+                <button name="decision" value="APROBADA" className="btn-success">{a.esPosterior ? "Ratificar" : "Aprobar"}</button>
+                {!a.esPosterior && <button name="decision" value="OBSERVADA" className="btn-warning">Observar (devolver)</button>}
+                <button name="decision" value="RECHAZADA" className="btn-danger">{a.esPosterior ? "Objetar" : "Rechazar"}</button>
+              </div>
+            </ActionForm>
+          </div>
+        ))}
+
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="space-y-4 lg:col-span-2">
+            <div className="card">
+              <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                <Field label="Sede">{s.sede.nombre}</Field>
+                <Field label="Unidad móvil">{s.unidad?.codigo}</Field>
+                <Field label="Área">{s.area.nombre}</Field>
+                <Field label="Centro de costo">{s.centroCosto.codigo} · {s.centroCosto.nombre}</Field>
+                <Field label="Origen">{ORIGEN[s.origen]}</Field>
+                <Field label="Fecha necesaria">{fecha(s.fechaNecesaria)}</Field>
+                <Field label="Monto estimado (sin IVA)">{money(s.montoEstimado)}</Field>
+                <Field label="Monto aprobado">{s.montoAprobado ? money(s.montoAprobado) : ""}</Field>
+                <Field label="Enviada">{fechaHora(s.enviadaEl)}</Field>
+              </dl>
+              <div className="mt-4"><Field label="Justificación"><span className="whitespace-pre-wrap">{s.justificacion}</span></Field></div>
+            </div>
+
+            <div className="card overflow-x-auto">
+              <h2 className="h2">Ítems</h2>
+              <table className="tbl">
+                <thead><tr><th>Descripción</th><th className="text-right">Cantidad</th><th className="text-right">Precio est.</th><th className="text-right">Subtotal</th></tr></thead>
+                <tbody>
+                  {s.items.map((i) => (
+                    <tr key={i.id}>
+                      <td>
+                        {i.producto ? <span className="text-xs text-slate-500">{i.producto.codigo} · </span> : <Badge color="bg-amber-100 text-amber-800">Libre</Badge>} {i.descripcion}
+                        {i.producto && i.producto.controlado !== "NO" && <Badge color="ml-1 bg-red-100 text-red-800">Controlado</Badge>}
+                      </td>
+                      <td className="text-right whitespace-nowrap">{qty(i.cantidad)} {i.unidadMedida}</td>
+                      <td className="text-right whitespace-nowrap">{i.precioEstimado ? money(i.precioEstimado, i.moneda) : "—"}</td>
+                      <td className="text-right whitespace-nowrap">{i.precioEstimado ? money(Number(i.cantidad) * Number(i.precioEstimado), i.moneda) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* ---------------- Cotizaciones ---------------- */}
+            {(s.cotizaciones.length > 0 || proveedores.length > 0) && (
+              <div className="card overflow-x-auto" id="cotizaciones">
+                <h2 className="h2">Cotizaciones</h2>
+                {s.prioridad !== "CRITICA" && Number(s.montoEstimado) > umbral && (
+                  <p className="mb-2 text-xs text-slate-500">Monto superior a {money(umbral)}: se exigen al menos {minCot} cotizaciones recibidas para adjudicar.</p>
+                )}
+                {vivas.length > 0 && (
+                  <table className="tbl mb-4">
+                    <thead>
+                      <tr>
+                        <th>Ítem</th>
+                        {vivas.map((c) => (
+                          <th key={c.id} className="text-right">
+                            {c.proveedor.razonSocial}
+                            {c.estado === "ELEGIDA" && <div><Badge color="bg-emerald-600 text-white">Elegida</Badge></div>}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {s.items.map((it) => (
+                        <tr key={it.id}>
+                          <td>{it.descripcion} <span className="text-xs text-slate-500">({qty(it.cantidad)})</span></td>
+                          {vivas.map((c) => {
+                            const ci = c.items.find((x) => x.solicitudItemId === it.id);
+                            const p = ci ? Number(ci.precioUnitario) : 0;
+                            const enPesos = p * (c.moneda === "USD" ? tc ?? 0 : 1);
+                            const mejor = p > 0 && Math.abs(enPesos - (minPorItem.get(it.id) ?? 0)) < 0.01 && vivas.length > 1;
+                            return <td key={c.id} className={`text-right whitespace-nowrap ${mejor ? "bg-emerald-50 font-semibold text-emerald-800" : ""}`}>{p > 0 ? money(p, c.moneda) : "—"}</td>;
+                          })}
+                        </tr>
+                      ))}
+                      <tr className="font-semibold">
+                        <td>Total sin IVA</td>
+                        {vivas.map((c) => <td key={c.id} className={`text-right whitespace-nowrap ${Math.abs(totalPesos(c, tc) - minTotal) < 0.01 && vivas.length > 1 ? "text-emerald-700" : ""}`}>{money(c.neto, c.moneda)}{c.moneda === "USD" && <div className="text-xs font-normal">≈ {money(totalPesos(c, tc))}</div>}</td>)}
+                      </tr>
+                      <tr><td>Total con IVA</td>{vivas.map((c) => <td key={c.id} className="text-right">{money(c.total, c.moneda)}</td>)}</tr>
+                      <tr><td>Plazo de entrega</td>{vivas.map((c) => <td key={c.id} className="text-right">{c.plazoEntregaDias ?? "—"} días</td>)}</tr>
+                      <tr><td>Condición de pago</td>{vivas.map((c) => <td key={c.id} className="text-right text-xs">{c.condicionPago ?? "—"}</td>)}</tr>
+                      <tr><td>Validez</td>{vivas.map((c) => <td key={c.id} className="text-right">{c.validezDias ? `${c.validezDias} días` : "—"}</td>)}</tr>
+                      <tr>
+                        <td>Calificación del proveedor</td>
+                        {vivas.map((c) => {
+                          const ev = c.proveedor.evaluaciones[0];
+                          return <td key={c.id} className="text-right">{ev ? `${Number(ev.puntaje).toFixed(1)} / 5` : "Sin evaluar"}<div className="text-xs text-slate-500">{ESTADO_PROVEEDOR[c.proveedor.estado]}</div></td>;
+                        })}
+                      </tr>
+                      {esCompras && s.estado === "EN_COTIZACION" && (
+                        <tr>
+                          <td />
+                          {vivas.map((c) => (
+                            <td key={c.id} className="text-right">
+                              {c.estado === "RECIBIDA" && (
+                                <ActionForm action={adjudicarAction} className="space-y-1">
+                                  <input type="hidden" name="cotizacionId" value={c.id} />
+                                  <input type="hidden" name="solicitudId" value={s.id} />
+                                  {totalPesos(c, tc) > minTotal + 0.01 && <input name="justificacion" className="input text-xs" placeholder="Justificación (no es la más barata)" />}
+                                  <Submit className="btn-success w-full text-xs">Adjudicar</Submit>
+                                </ActionForm>
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                )}
+                {s.cotizaciones.find((c) => c.estado === "ELEGIDA")?.justificacionEleccion && (
+                  <p className="mb-3 text-sm"><b>Justificación de la elección:</b> {s.cotizaciones.find((c) => c.estado === "ELEGIDA")?.justificacionEleccion}</p>
+                )}
+
+                <ul className="mb-4 space-y-1 text-sm">
+                  {s.cotizaciones.map((c) => (
+                    <li key={c.id} className="flex flex-wrap items-center gap-2">
+                      <Badge color={c.estado === "ELEGIDA" ? "bg-emerald-100 text-emerald-800" : c.estado === "DESCARTADA" ? "bg-slate-100 text-slate-500" : c.estado === "RECIBIDA" ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800"}>{ESTADO_COTIZACION[c.estado]}</Badge>
+                      <span>{c.proveedor.razonSocial}</span>
+                      <span className="text-xs text-slate-500">pedida {fecha(c.pedidaEl)}</span>
+                      {esCompras && s.estado === "EN_COTIZACION" && c.estado !== "ELEGIDA" && c.estado !== "DESCARTADA" && (
+                        <>
+                          <Link href={`/cotizaciones/${c.id}`} className="link text-xs">{c.estado === "PEDIDA" ? "Cargar precios" : "Editar precios"}</Link>
+                          <ActionForm action={descartarCotizacionAction}>
+                            <input type="hidden" name="cotizacionId" value={c.id} />
+                            <input type="hidden" name="solicitudId" value={s.id} />
+                            <Submit className="text-xs text-red-700 hover:underline">Descartar</Submit>
+                          </ActionForm>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+
+                {proveedores.length > 0 && (
+                  <details className="rounded-lg border border-slate-200 p-3" open={s.cotizaciones.length === 0}>
+                    <summary className="cursor-pointer text-sm font-semibold">Pedir cotización a proveedores</summary>
+                    <ActionForm action={pedirCotizacionesAction} className="mt-3 space-y-2">
+                      <input type="hidden" name="solicitudId" value={s.id} />
+                      <div className="grid gap-1 sm:grid-cols-2">
+                        {[...sugeridos, ...otros].map((p) => (
+                          <label key={p.id} className="flex items-center gap-2 text-sm">
+                            <input type="checkbox" name="proveedorId" value={p.id} />
+                            <span className={sugeridos.includes(p) ? "" : "text-slate-500"}>{p.razonSocial}</span>
+                            {p.estado === "POTENCIAL" && <Badge color="bg-amber-100 text-amber-800">Potencial</Badge>}
+                          </label>
+                        ))}
+                      </div>
+                      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="email" defaultChecked /> Enviar el pedido por email</label>
+                      <Submit>Pedir cotización</Submit>
+                    </ActionForm>
+                  </details>
+                )}
+              </div>
+            )}
+
+            {esCompras && s.estado === "COMPRA_CRITICA" && (
+              <div className="card border-red-300">
+                <h2 className="h2">Compra crítica</h2>
+                <p className="mb-3 text-sm text-slate-600">Podés pedir cotizaciones rápidas (arriba) o comprar directo a un proveedor y emitir la OC ya.</p>
+                <Link href={`${path}/compra-directa`} className="btn-danger">Compra directa y emitir OC</Link>
+              </div>
+            )}
+
+            {esCompras && s.estado === "ADJUDICADA" && (
+              <div className="card border-indigo-300">
+                <h2 className="h2">Emitir orden de compra</h2>
+                <ActionForm action={emitirOCAction} className="space-y-2">
+                  <input type="hidden" name="solicitudId" value={s.id} />
+                  <textarea name="observaciones" className="input" rows={2} placeholder="Observaciones para el proveedor (horario de entrega, etc.)" />
+                  <Submit>Emitir OC</Submit>
+                </ActionForm>
+              </div>
+            )}
+
+            {s.ordenes.length > 0 && (
+              <div className="card overflow-x-auto">
+                <h2 className="h2">Órdenes de compra</h2>
+                <table className="tbl">
+                  <thead><tr><th>Número</th><th>Proveedor</th><th>Emitida</th><th className="text-right">Total</th><th>Estado</th></tr></thead>
+                  <tbody>
+                    {s.ordenes.map((o) => (
+                      <tr key={o.id}>
+                        <td><Link className="link" href={`/ordenes/${o.id}`}>{o.numero}</Link></td>
+                        <td>{o.proveedor.razonSocial}</td>
+                        <td>{fecha(o.emitidaEl)}</td>
+                        <td className="text-right">{money(o.total, o.moneda)}</td>
+                        <td>{ESTADO_OC[o.estado]}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {esCompras && (s.estado === "RECIBIDA" || s.estado === "RECIBIDA_PARCIAL") && (
+              <div className="card">
+                <h2 className="h2">Cerrar solicitud</h2>
+                <ActionForm action={cerrarAction} className="space-y-2">
+                  <input type="hidden" name="solicitudId" value={s.id} />
+                  {s.estado === "RECIBIDA_PARCIAL" && <input name="motivo" className="input" placeholder="Motivo del cierre con saldo pendiente" />}
+                  <Submit className="btn-secondary">{s.estado === "RECIBIDA_PARCIAL" ? "Cerrar con saldo pendiente" : "Cerrar"}</Submit>
+                </ActionForm>
+              </div>
+            )}
+
+            <Comentarios entidad="Solicitud" entidadId={s.id} path={path} />
+          </div>
+
+          <div className="space-y-4">
+            <div className="card">
+              <h2 className="h2">Circuito de aprobación</h2>
+              {!s.aprobaciones.length ? <p className="text-sm text-slate-500">Se arma al enviar la solicitud.</p> : (
+                <div className="space-y-3">
+                  {rondas.map((r) => {
+                    const as = s.aprobaciones.filter((a) => `${a.esPosterior ? "P" : "N"}${a.ronda}` === r);
+                    return (
+                      <div key={r}>
+                        <div className="mb-1 text-xs font-semibold uppercase text-slate-500">{r.startsWith("P") ? "Aprobación posterior (crítica)" : `Ronda ${r.slice(1)}`}</div>
+                        <ol className="space-y-2">
+                          {as.map((a) => (
+                            <li key={a.id} className={`rounded-lg border p-2 text-sm ${enCurso.some((x) => x.id === a.id) ? "border-amber-400 bg-amber-50" : "border-slate-200"}`}>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-medium">Nivel {a.nivel} · {a.nombre}</span>
+                                <Badge color={a.decision === "APROBADA" ? "bg-emerald-100 text-emerald-800" : a.decision === "RECHAZADA" ? "bg-red-100 text-red-800" : a.decision === "OBSERVADA" ? "bg-orange-100 text-orange-800" : "bg-slate-100 text-slate-600"}>{DECISION[a.decision]}</Badge>
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {a.aprobador ? a.aprobador.nombre : a.roles.map((x) => ROL[x]).join(" o ")}
+                                {a.decididaEl && ` · ${fechaHora(a.decididaEl)}`}
+                              </div>
+                              {a.comentario && <div className="mt-1 text-xs italic">“{a.comentario}”</div>}
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <Adjuntos entidad="Solicitud" entidadId={s.id} path={path} />
+            <Historial entidad="Solicitud" entidadId={s.id} />
+            {cancelable && (
+              <details className="card">
+                <summary className="cursor-pointer text-sm font-semibold text-red-700">Cancelar solicitud</summary>
+                <ActionForm action={cancelarAction} className="mt-2 space-y-2">
+                  <input type="hidden" name="id" value={s.id} />
+                  <input name="motivo" className="input" placeholder="Motivo" required />
+                  <Submit className="btn-danger" confirmar="¿Cancelar la solicitud?">Cancelar solicitud</Submit>
+                </ActionForm>
+              </details>
+            )}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
