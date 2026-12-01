@@ -26,6 +26,15 @@ enum Rol {
   ADMIN
 }
 
+enum EstadoEmail {
+  PENDIENTE
+  ENVIANDO
+  ENVIADO
+  SIMULADO // sin SMTP configurado: se registra en el log del servidor
+  ERROR
+  NO_APLICA // el usuario no recibe emails, o datos de ejemplo
+}
+
 enum TipoSede {
   CENTRAL
   BASE
@@ -242,6 +251,9 @@ model Usuario {
   passwordHash    String
   cargo           String?
   activo          Boolean        @default(true)
+  recibeEmails    Boolean        @default(true)  // avisos al momento
+  resumenDiario   Boolean        @default(true)  // resumen de pendientes a la mañana
+  ultimoResumen   DateTime?
   roles           UsuarioRol[]
   areasQueDirige  Area[]         @relation("JefeArea")
   solicitudes     Solicitud[]    @relation("Solicitante")
@@ -673,10 +685,14 @@ model Notificacion {
   mensaje      String
   url          String?
   leida        Boolean  @default(false)
-  emailEnviado Boolean  @default(false)
+  emailEstado  EstadoEmail @default(NO_APLICA)
+  emailIntentos Int     @default(0)
+  emailError   String?
+  emailEnviadoEl DateTime?
   createdAt    DateTime @default(now())
 
   @@index([usuarioId, leida])
+  @@index([emailEstado])
 }
 
 model Secuencia {

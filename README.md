@@ -34,7 +34,7 @@ npm run build && npm start
 
 1. Entrá a vercel.com con tu cuenta de GitHub e importá el repositorio.
 2. En el proyecto, **Storage → Create Database → Neon** (plan gratuito) y conectala: Vercel agrega `DATABASE_URL` y `DATABASE_URL_UNPOOLED` solo.
-3. En **Settings → Environment Variables** agregá `AUTH_SECRET` (una clave larga al azar).
+3. En **Settings → Environment Variables** agregá `AUTH_SECRET` (una clave larga al azar). Para emails, también las variables `SMTP_*` y `CRON_SECRET` (ver Email).
 4. **Deployments → Redeploy.** El build (`npm run vercel-build`) aplica las migraciones y, si la base está vacía, carga los datos de ejemplo. Nunca borra datos existentes.
 
 En Vercel los adjuntos se guardan en `/tmp` y se pierden cuando el servidor se reinicia, y cada archivo puede pesar hasta unos 4 MB: alcanza para probar; para producción hay que usar un almacenamiento externo (S3, R2 o Vercel Blob). El plan gratuito de Vercel es para uso no comercial; para usarlo en la operación real corresponde el plan Pro u otro hosting.
@@ -43,7 +43,11 @@ En Vercel los adjuntos se guardan en `/tmp` y se pierden cuando el servidor se r
 
 ### Email
 
-Si `SMTP_HOST` está vacío, los emails (avisos de aprobación, pedidos de cotización y OC al proveedor) no se envían: se escriben en la consola del servidor. Para enviarlos de verdad, completá `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `SMTP_FROM` en `.env`.
+- **Avisos al momento** (aprobaciones, cotizaciones, OC, recepciones, facturas con diferencias, etc.): además de la notificación en la app, se manda un email con formato y un botón al documento. No frenan la operación: quedan en una bandeja de salida (tabla `Notificacion`) y se envían apenas termina la respuesta; si el servidor de correo falla, se reintentan hasta 5 veces.
+- **Resumen diario** (lunes a sábado a las 7 h, por Vercel Cron en `vercel.json`): a cada usuario le llega lo que tiene pendiente según su rol (aprobaciones, solicitudes para cotizar, cotizaciones sin respuesta, recepciones a validar, OC atrasadas, stock bajo mínimo, vencimientos, pagos que vencen y facturas con diferencias). Si no tiene nada, no se manda.
+- Cada usuario elige qué recibir en **Notificaciones → Preferencias de email**, y puede pedir el resumen en el momento. En **Administración → Emails** se ve si el servidor de correo está configurado, el estado de los envíos y se puede mandar un email de prueba.
+
+Si `SMTP_HOST` está vacío, los emails no se envían: se escriben en la consola del servidor. Para enviarlos de verdad, completá `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` y `SMTP_FROM` (sirve una cuenta de Google Workspace con contraseña de aplicación, o un servicio como Resend o Brevo). Para el resumen diario en Vercel, cargá también `CRON_SECRET` con una clave al azar.
 
 ### Adjuntos
 

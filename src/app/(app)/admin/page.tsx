@@ -6,6 +6,9 @@ import { fecha, money } from "@/lib/format";
 import { PageHeader, Badge } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 import { usuarioAction, reglaAction, parametrosAction, tipoCambioAction } from "@/app/actions/admin";
+import { emailPruebaAction, procesarEmailsAction } from "@/app/actions/notificaciones";
+import { smtpConfigurado } from "@/lib/notificaciones";
+import { fechaHora } from "@/lib/format";
 import type { Rol } from "@prisma/client";
 
 const ROLES = Object.keys(ROL) as Rol[];
@@ -13,7 +16,7 @@ const APROBADORES: Rol[] = ["JEFE_AREA", "GERENTE_OPERACIONES", "DIRECCION", "GE
 
 export default async function Admin() {
   await requireRol("ADMIN");
-  const [usuarios, sedes, reglas, categorias, params, tcs, unidades] = await Promise.all([
+  const [usuarios, sedes, reglas, categorias, params, tcs, unidades, porEstado, conError] = await Promise.all([
     prisma.usuario.findMany({ include: { roles: true }, orderBy: { nombre: "asc" } }),
     prisma.sede.findMany({ orderBy: [{ tipo: "asc" }, { nombre: "asc" }] }),
     prisma.reglaAprobacion.findMany({ include: { categoria: true }, orderBy: [{ activa: "desc" }, { nivel: "asc" }] }),
@@ -21,7 +24,11 @@ export default async function Admin() {
     prisma.parametro.findMany(),
     prisma.tipoCambio.findMany({ orderBy: { fecha: "desc" }, take: 5 }),
     prisma.unidadMovil.findMany({ include: { sede: true }, orderBy: { codigo: "asc" } }),
+    prisma.notificacion.groupBy({ by: ["emailEstado"], _count: true, where: { createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) } } }),
+    prisma.notificacion.findMany({ where: { emailEstado: { in: ["ERROR", "PENDIENTE"] }, emailIntentos: { gt: 0 } }, include: { usuario: { select: { email: true } } }, orderBy: { createdAt: "desc" }, take: 10 }),
   ]);
+  const smtp = smtpConfigurado();
+  const ESTADOS_EMAIL: Record<string, string> = { PENDIENTE: "Pendientes", ENVIANDO: "Enviando", ENVIADO: "Enviados", SIMULADO: "Simulados (sin SMTP)", ERROR: "Con error", NO_APLICA: "Sin email" };
   const valor = (k: string) => params.find((p) => p.clave === k)?.valor ?? PARAMETROS_DEFAULT[k].valor;
   const sedeNombre = (id: string | null) => (id ? sedes.find((s) => s.id === id)?.nombre : "Todas las sedes");
 
@@ -112,6 +119,24 @@ export default async function Admin() {
               </ul>
               <p className="mt-2 text-xs text-slate-500">{Object.values(TIPO_UNIDAD).join(" · ")}</p>
             </div>
+          </div>
+        </div>
+
+        <div className="card space-y-3">
+          <h2 className="h2">Emails</h2>
+          <p className="text-sm">
+            Servidor de correo: {smtp ? <Badge color="bg-emerald-100 text-emerald-800">Configurado ({process.env.SMTP_HOST})</Badge> : <Badge color="bg-amber-100 text-amber-800">Sin configurar: los emails se escriben en el log del servidor</Badge>}
+          </p>
+          <p className="text-sm text-slate-600">Últimos 7 días: {porEstado.length ? porEstado.map((e) => `${ESTADOS_EMAIL[e.emailEstado]}: ${e._count}`).join(" · ") : "sin notificaciones"}. El resumen diario sale de lunes a sábado a las 7 h; los emails que fallan se reintentan hasta 5 veces.</p>
+          {conError.length > 0 && (
+            <ul className="text-xs text-red-700">{conError.map((n) => <li key={n.id}>{fechaHora(n.createdAt)} · {n.usuario.email} · {n.titulo}: {n.emailError} ({n.emailIntentos} intentos)</li>)}</ul>
+          )}
+          <div className="flex flex-wrap items-end gap-3">
+            <ActionForm action={emailPruebaAction} className="flex items-end gap-2">
+              <div><label className="label">Mandar un email de prueba a</label><input name="to" type="email" className="input" placeholder="vacío = a mí" /></div>
+              <Submit className="btn-secondary">Probar</Submit>
+            </ActionForm>
+            <ActionForm action={procesarEmailsAction}><Submit className="btn-secondary">Enviar pendientes ahora</Submit></ActionForm>
           </div>
         </div>
 
