@@ -120,6 +120,12 @@ Borrador → En aprobación → Aprobada → En cotización → Adjudicada → O
 - **Libro de controlados = movimientos de stock.** En lugar de una tabla aparte, el libro es la vista de `MovimientoStock` filtrada por productos controlados, con los campos de médico, receta y paciente. Así el saldo del libro y el del stock nunca pueden diferir.
 - **Fechas y moneda.** Se guardan en UTC y se muestran en hora de Argentina con formato dd/mm/aaaa y $ 1.234.567,89.
 
+## Seguridad de dependencias
+
+`npm audit` da 0 vulnerabilidades. Para llegar a eso sin cambiar de versión mayor Next.js, Prisma ni exceljs, `package.json` fuerza (`overrides`) versiones corregidas de cuatro dependencias internas: `postcss` dentro de Next, `uuid` dentro de exceljs, y `effect` y `deepmerge-ts` dentro de la configuración de Prisma. Cuando se actualice a Next 16 o Prisma 7 se pueden quitar.
+
+No corras `npm audit fix --force`: instala versiones mayores nuevas que rompen la app.
+
 ## Estructura
 
 ```
