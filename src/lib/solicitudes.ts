@@ -1,5 +1,5 @@
 // Reglas de negocio de la solicitud de compra y su circuito de aprobación.
-import type { Prisma, Rol, Decision } from "@prisma/client";
+import type { Aprobacion, Prisma, Rol, Decision } from "@prisma/client";
 import { prisma } from "./db";
 import { auditar } from "./auditoria";
 import { notificar, usuariosConRol } from "./notificaciones";
@@ -117,7 +117,7 @@ export async function guardarSolicitud(u: UsuarioSesion, d: SolicitudInput, id?:
 export async function armarCircuito(tx: Tx, solicitudId: string, monto: number, opts: { ronda: number; esPosterior: boolean }) {
   const s = await tx.solicitud.findUniqueOrThrow({
     where: { id: solicitudId },
-    include: { area: true, items: { include: { producto: true } } },
+    include: { area: true, centroCosto: true, items: { include: { producto: true } } },
   });
   const categorias = new Set(s.items.map((i) => i.producto?.categoriaId).filter(Boolean) as string[]);
   const reglas = await tx.reglaAprobacion.findMany({ where: { activa: true }, orderBy: { nivel: "asc" } });
@@ -130,12 +130,21 @@ export async function armarCircuito(tx: Tx, solicitudId: string, monto: number, 
   });
   if (!aplican.length) throw new ErrorNegocio("No hay reglas de aprobación configuradas para este monto.");
 
-  const creadas = [];
+  const creadas: Aprobacion[] = [];
   for (const r of aplican) {
     let roles: Rol[] = r.roles;
     let aprobadorId: string | null = null;
     let nombre = r.nombre;
-    if (roles.includes("JEFE_AREA")) {
+    if (roles.includes("RESPONSABLE_CC")) {
+      const resp = s.centroCosto.responsableId;
+      if (resp && resp !== s.solicitanteId) {
+        aprobadorId = resp;
+      } else {
+        // Sin responsable cargado, o el responsable es quien pide: aprueba administración y finanzas (o Dirección).
+        roles = ["GERENTE_AF", "DIRECCION"];
+        nombre = `${r.nombre} (${resp ? "reemplazo" : "sin responsable cargado"}: GAF o Dirección)`;
+      }
+    } else if (roles.includes("JEFE_AREA")) {
       const jefe = s.area.jefeId;
       if (jefe && jefe !== s.solicitanteId) {
         aprobadorId = jefe;
@@ -145,6 +154,12 @@ export async function armarCircuito(tx: Tx, solicitudId: string, monto: number, 
         nombre = `${r.nombre} (reemplazo: gerente de operaciones)`;
       }
     }
+    // Nadie aprueba dos veces la misma solicitud: si este nivel lo decidiría exactamente la misma persona
+    // o el mismo grupo que un nivel anterior (p. ej. el gerente de operaciones que ya reemplazó al jefe de área), se omite.
+    const mismo = creadas.some((c) =>
+      aprobadorId ? c.aprobadorId === aprobadorId : !c.aprobadorId && c.roles.length === roles.length && roles.every((x) => c.roles.includes(x)),
+    );
+    if (mismo) continue;
     creadas.push(
       await tx.aprobacion.create({
         data: { solicitudId, reglaId: r.id, nivel: r.nivel, nombre, roles, aprobadorId, ronda: opts.ronda, esPosterior: opts.esPosterior },

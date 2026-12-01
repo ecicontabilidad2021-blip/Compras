@@ -5,17 +5,18 @@ import { ROL, TIPO_UNIDAD } from "@/lib/labels";
 import { fecha, money } from "@/lib/format";
 import { PageHeader, Badge } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
-import { usuarioAction, reglaAction, parametrosAction, tipoCambioAction } from "@/app/actions/admin";
+import { usuarioAction, reglaAction, parametrosAction, tipoCambioAction, responsablesCCAction } from "@/app/actions/admin";
 import { emailPruebaAction, procesarEmailsAction } from "@/app/actions/notificaciones";
 import { smtpConfigurado } from "@/lib/notificaciones";
 import { fechaHora } from "@/lib/format";
 import type { Rol } from "@prisma/client";
 
-const ROLES = Object.keys(ROL) as Rol[];
-const APROBADORES: Rol[] = ["JEFE_AREA", "GERENTE_OPERACIONES", "DIRECCION", "GERENTE_AF"];
+const ROLES = (Object.keys(ROL) as Rol[]).filter((r) => r !== "RESPONSABLE_CC"); // se asigna por centro de costo, no como rol
+const APROBADORES: Rol[] = ["JEFE_AREA", "RESPONSABLE_CC", "GERENTE_OPERACIONES", "DIRECCION", "GERENTE_AF"];
 
 export default async function Admin() {
   await requireRol("ADMIN");
+  const centros = await prisma.centroCosto.findMany({ where: { activo: true }, include: { area: true }, orderBy: { codigo: "asc" } });
   const [usuarios, sedes, reglas, categorias, params, tcs, unidades, porEstado, conError] = await Promise.all([
     prisma.usuario.findMany({ include: { roles: true }, orderBy: { nombre: "asc" } }),
     prisma.sede.findMany({ orderBy: [{ tipo: "asc" }, { nombre: "asc" }] }),
@@ -89,6 +90,22 @@ export default async function Admin() {
           <div className="border-t pt-3"><FormRegla /></div>
           <p className="text-xs text-slate-500">Vista rápida: {reglas.filter((r) => r.activa).map((r) => `N${r.nivel} ${r.nombre} (${Number(r.montoDesde) ? `> ${money(r.montoDesde)}` : "siempre"}${r.montoHasta ? ` hasta ${money(r.montoHasta)}` : ""})`).join(" · ")}</p>
         </div>
+
+        <ActionForm action={responsablesCCAction} className="card space-y-3">
+          <h2 className="h2">Responsables de los centros de costo</h2>
+          <p className="text-sm text-slate-600">El responsable (gestor del costo) aprueba todas las solicitudes de su centro, después del jefe de área. Si es el mismo jefe de área, aprueba una sola vez; si no hay responsable o es quien pide, aprueba la GAF o Dirección.</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {centros.map((c) => (
+              <label key={c.id} className="text-sm"><span className="label">{c.codigo} · {c.nombre}</span>
+                <select name={`resp_${c.id}`} defaultValue={c.responsableId ?? ""} className="input">
+                  <option value="">Sin responsable (aprueba GAF o Dirección)</option>
+                  {usuarios.filter((x) => x.activo).map((x) => <option key={x.id} value={x.id}>{x.nombre}{x.cargo ? ` · ${x.cargo}` : ""}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <Submit className="btn-secondary">Guardar responsables</Submit>
+        </ActionForm>
 
         <div className="grid gap-4 lg:grid-cols-2">
           <ActionForm action={parametrosAction} className="card space-y-2">

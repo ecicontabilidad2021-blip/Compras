@@ -117,8 +117,8 @@ Borrador → En aprobación → Aprobada → En cotización → Adjudicada → O
 
 ## Decisiones de diseño
 
-- **Fuente del circuito: PES-03, adaptado.** El jefe de área aprueba siempre (como dice el PES-03) y la solicitud escala según el monto: de $500.000 a $2.000.000 suma al gerente de operaciones; más de $2.000.000 suma a Dirección o a la GAF (cualquiera de los dos). Los niveles, montos y categorías se editan en **Administración**.
-- **Nadie aprueba su propia solicitud.** Si el jefe del área es quien pide, ese nivel lo aprueba el gerente de operaciones.
+- **Fuente del circuito: PES-03, adaptado.** Toda solicitud la aprueban el jefe de área (como dice el PES-03) y el responsable del centro de costo (gestor del costo). Desde $500.000 suma al gerente de operaciones, y arriba de $2.000.000 también a Dirección o a la GAF (cualquiera de los dos). Los niveles, montos y categorías se editan en **Administración**, igual que el responsable de cada centro de costo.
+- **Nadie aprueba su propia solicitud ni aprueba dos veces.** Si el jefe del área es quien pide, ese nivel lo aprueba el gerente de operaciones; si el responsable del centro de costo es quien pide (o no hay uno cargado), lo aprueba la GAF o Dirección. Si un nivel lo decidiría la misma persona o el mismo grupo que un nivel anterior (por ejemplo, el jefe de área que también es responsable del centro), se omite.
 - **Montos sin IVA.** Las reglas de aprobación, el mínimo de cotizaciones y la tolerancia comparan importes netos en pesos. Los precios en USD se convierten con el tipo de cambio cargado en Administración.
 - **Reaprobación automática.** Si la cotización adjudicada supera lo aprobado en más del 10 % (parámetro), la solicitud vuelve a aprobación con el nuevo monto.
 - **Cotizaciones.** Arriba de $500.000 hacen falta 2 cotizaciones recibidas (parámetros). Elegir una que no es la más barata exige justificación. Las críticas no tienen mínimo.

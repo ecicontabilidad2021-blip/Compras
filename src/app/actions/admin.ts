@@ -108,3 +108,19 @@ export async function tipoCambioAction(_: Resultado, f: FormData): Promise<Resul
   revalidatePath("/admin");
   return r;
 }
+
+export async function responsablesCCAction(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await requireUsuario();
+  const r = await ejecutar(async () => {
+    exigeAdmin(u);
+    const ccs = await prisma.centroCosto.findMany({ select: { id: true, codigo: true, responsableId: true } });
+    for (const c of ccs) {
+      const nuevo = str(f, `resp_${c.id}`) || null;
+      if (nuevo === c.responsableId) continue;
+      await prisma.centroCosto.update({ where: { id: c.id }, data: { responsableId: nuevo } });
+      await auditar(prisma, { entidad: "CentroCosto", entidadId: c.id, usuarioId: u.id, accion: `Cambió el responsable del centro de costo ${c.codigo}`, detalle: { antes: c.responsableId, despues: nuevo } });
+    }
+  }, "Responsables guardados. Rigen para las solicitudes que se envíen desde ahora.");
+  revalidatePath("/admin");
+  return r;
+}

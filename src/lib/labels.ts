@@ -3,6 +3,7 @@ export const ROL: Record<string, string> = {
   SOLICITANTE: "Solicitante",
   COMPRAS: "Responsable de compras",
   JEFE_AREA: "Jefe de área",
+  RESPONSABLE_CC: "Responsable del centro de costo",
   GERENTE_OPERACIONES: "Gerente de operaciones",
   DIRECCION: "Dirección",
   GERENTE_AF: "Gerente de administración y finanzas",

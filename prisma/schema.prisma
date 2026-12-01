@@ -24,6 +24,7 @@ enum Rol {
   DEPOSITO
   TESORERIA
   ADMIN
+  RESPONSABLE_CC // sólo para reglas de aprobación: se resuelve con el responsable del centro de costo de la solicitud
 }
 
 enum EstadoEmail {
@@ -240,6 +241,8 @@ model CentroCosto {
   area        Area        @relation(fields: [areaId], references: [id])
   sedeId      String?
   sede        Sede?       @relation(fields: [sedeId], references: [id])
+  responsableId String?   // gestor del costo: aprueba las solicitudes de este centro según las reglas
+  responsable Usuario?    @relation("ResponsableCC", fields: [responsableId], references: [id])
   activo      Boolean     @default(true)
   solicitudes Solicitud[]
 }
@@ -256,6 +259,7 @@ model Usuario {
   ultimoResumen   DateTime?
   roles           UsuarioRol[]
   areasQueDirige  Area[]         @relation("JefeArea")
+  centrosCosto    CentroCosto[]  @relation("ResponsableCC")
   solicitudes     Solicitud[]    @relation("Solicitante")
   aprobaciones    Aprobacion[]
   recepciones     Recepcion[]    @relation("Recibio")
