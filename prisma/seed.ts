@@ -193,6 +193,7 @@ async function main() {
 
   // --- Proveedores (ficticios) ------------------------------------------------
   type Prov = { key: string; razon: string; dni: string; tipo: "30" | "33" | "20"; iva: "RESPONSABLE_INSCRIPTO" | "MONOTRIBUTO"; estado: "APROBADO" | "POTENCIAL" | "SUSPENDIDO"; farmacia?: boolean; cats: string[]; email: string; cond: string; loc: string; docs: [string, number | null][] };
+  let evaluacionesViejas = 0;
   const provData: Prov[] = [
     { key: "andina", razon: "Droguería Andina del Cuyo S.A.", dni: "71234561", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Medicamentos", "Descartables e insumos médicos"], email: "ventas@drogueria-andina.test", cond: "30 días fecha factura", loc: "Godoy Cruz", docs: [["Habilitación ANMAT", 420], ["Seguro de responsabilidad civil", 45]] },
     { key: "dimemsa", razon: "Distribuidora Médica Mendoza S.R.L.", dni: "71555442", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Descartables e insumos médicos", "Medicamentos"], email: "pedidos@dimemsa.test", cond: "15 días fecha factura", loc: "Ciudad de Mendoza", docs: [["Habilitación ANMAT", 25], ["Constancia de inscripción AFIP", null]] },
@@ -223,9 +224,11 @@ async function main() {
     prov[p.key] = created.id;
     if (p.estado !== "POTENCIAL") {
       const [pl, ca, pr] = p.estado === "SUSPENDIDO" ? [2, 2, 3] : [4, 5, 4];
+      // Dos proveedores con la evaluación anual vencida (PES-03 6.2.1.2), para ver la alerta.
+      const vieja = p.estado === "APROBADO" && evaluacionesViejas++ < 2;
       await prisma.evaluacionProveedor.create({
         data: {
-          proveedorId: created.id, periodo: "2025", fecha: new Date("2025-12-15T12:00:00-03:00"), plazos: pl, calidad: ca, precio: pr,
+          proveedorId: created.id, periodo: vieja ? "2024" : "2025", fecha: vieja ? new Date("2025-09-20T12:00:00-03:00") : new Date("2025-12-15T12:00:00-03:00"), plazos: pl, calidad: ca, precio: pr,
           puntaje: (pl + ca + pr) / 3, resultado: p.estado, comite: "Torres, Pereyra, Quiroga",
           observaciones: p.estado === "SUSPENDIDO" ? "Entregas con vencimientos cortos y habilitación vencida." : null,
         },
@@ -472,8 +475,8 @@ async function main() {
     for (const oc of await prisma.ordenCompra.findMany({ where: { solicitudId: sol.id } })) {
       await prisma.ordenCompra.update({ where: { id: oc.id }, data: { emitidaEl: t(0.35), ...(oc.enviadaEl ? { enviadaEl: t(0.36) } : {}) } });
       for (const r of await prisma.recepcion.findMany({ where: { ordenId: oc.id } })) {
-        await prisma.recepcion.update({ where: { id: r.id }, data: { fecha: t(0.5), ...(r.validadaEl ? { validadaEl: t(0.51) } : {}) } });
-        await prisma.movimientoStock.updateMany({ where: { recepcionId: r.id }, data: { fecha: t(0.5) } });
+        await prisma.recepcion.update({ where: { id: r.id }, data: { fecha: t(0.38), ...(r.validadaEl ? { validadaEl: t(0.39) } : {}) } });
+        await prisma.movimientoStock.updateMany({ where: { recepcionId: r.id }, data: { fecha: t(0.38) } });
       }
     }
     await prisma.$executeRaw`UPDATE "EventoAuditoria" SET "createdAt" = "createdAt" - make_interval(secs => ${d * 86400 * 0.9}) WHERE "entidad" = 'Solicitud' AND "entidadId" = ${sol.id}`;

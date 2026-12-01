@@ -104,6 +104,13 @@ Para probarlo: `farmacia@eci.test` (Casa Central) o `base.lasheras@eci.test` (ti
 
 Para probarlo: `tesoreria@eci.test` (**Facturas y pagos**: hay una factura vencida, una con diferencia de precio y una pagada) y `gaf@eci.test` (aprueba la diferencia, mira el **Dashboard** y baja **Reportes**). El seed lleva las solicitudes al pasado con tiempos de etapa de ejemplo para que el dashboard tenga datos; el historial de cada documento conserva las horas reales de la carga.
 
+## Controles del PES-03 sobre proveedores y pagos
+
+- **Evaluación anual del comité (6.2.1.2).** Cada proveedor aprobado (o potencial con compras en el año) tiene que tener una evaluación de los últimos 12 meses. Los que no, aparecen marcados en **Proveedores** (filtro "Sin evaluación anual") y en las alertas del dashboard.
+- **Datos objetivos para evaluar (RI-12 "Validación de compras").** La ficha del proveedor muestra su desempeño de los últimos 12 meses: entregas a tiempo y atraso promedio, rechazos en recepción, renglones no conformes y facturas con diferencias. El formulario de evaluación propone puntajes de plazos y calidad a partir de esos datos; el comité los puede cambiar.
+- **Críticos duplicados (6.5.2.1).** Se avisa cuando una categoría crítica tiene menos de dos proveedores aprobados (para servicios críticos el PES-03 lo exige; para insumos críticos es un respaldo recomendado).
+- **Legajo de pago para el proveedor (6.4.2.1 F).** Desde cada factura se baja un PDF con toda la trazabilidad que respalda el pago: solicitud y aprobaciones, OC, recepciones con lotes, factura con su control de 3 vías y aprobación de diferencias, pagos y espacio para firmas.
+
 ## Circuito de la solicitud
 
 Borrador → En aprobación → Aprobada → En cotización → Adjudicada → OC emitida → Recibida parcial → Recibida → Cerrada, con desvíos a Observada (vuelve al solicitante), Rechazada y Cancelada. Una **Crítica** salta la aprobación previa (Compra crítica en curso), permite compra directa y genera una aprobación posterior que se ratifica u objeta sin frenar la compra.
@@ -142,6 +149,8 @@ src/lib/stock.ts          stock por sede y lote, FEFO, reposición, vencimientos
 src/lib/facturacion.ts    facturas, control de 3 vías, pagos
 src/lib/analitica.ts      indicadores del dashboard y datos de los reportes
 src/lib/exportar.tsx      exportación a Excel y PDF
+src/lib/pes03.ts          desempeño de proveedores, evaluación anual, críticos sin respaldo
+src/lib/legajo.tsx        PDF del legajo de pago
 src/lib/pdf.tsx           PDF de la OC
 src/app/(app)/            pantallas
 src/app/actions/          server actions

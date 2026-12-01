@@ -4,6 +4,7 @@ import { tieneRol, sedesVisibles, type UsuarioSesion } from "./permisos";
 import { CONTROLADO, ESTADO_CONTROL, ESTADO_OC, ESTADO_PAGO, ESTADO_SOLICITUD, ORIGEN, PRIORIDAD, TIPO_MOVIMIENTO } from "./labels";
 import { cuitFmt, isoDate, parseDate } from "./format";
 import { tipoCambioVigente } from "./parametros";
+import { evaluacionesVencidas, criticasSinRespaldo } from "./pes03";
 import { lotesPorVencer, rangoVencimiento, sugerenciasReposicion } from "./stock";
 
 const DIA = 86_400_000;
@@ -138,13 +139,15 @@ export async function urgentesVsProgramadas(f: Filtro) {
 
 export async function alertas(u: UsuarioSesion, sedeIds: string[] | null) {
   const hoy = new Date();
-  const [reponer, porVencer, docs, pagosVencidos, conDif, objetadas] = await Promise.all([
+  const [reponer, porVencer, docs, pagosVencidos, conDif, objetadas, aEvaluar, sinRespaldo] = await Promise.all([
     sugerenciasReposicion(sedeIds),
     lotesPorVencer(sedeIds, 30),
     prisma.documentoProveedor.count({ where: { venceEl: { lte: new Date(Date.now() + 30 * DIA) }, proveedor: { estado: { in: ["APROBADO", "POTENCIAL"] } } } }),
     prisma.factura.aggregate({ where: { estadoPago: { in: ["PENDIENTE", "PROGRAMADA"] }, fechaEstimadaPago: { lt: hoy } }, _count: true, _sum: { total: true } }),
     prisma.factura.count({ where: { estadoControl: "CON_DIFERENCIAS", estadoPago: { not: "ANULADA" } } }),
     prisma.solicitud.count({ where: { estadoPosterior: "OBJETADA" } }),
+    evaluacionesVencidas(),
+    criticasSinRespaldo(),
   ]);
   const vencidos = porVencer.filter((l) => rangoVencimiento(l.lote!.vencimiento) === "VENCIDO").length;
   const items = [
@@ -155,6 +158,8 @@ export async function alertas(u: UsuarioSesion, sedeIds: string[] | null) {
     { texto: "Facturas con pago vencido", n: pagosVencidos._count, href: "/facturas?vencidas=1", grave: true, monto: Number(pagosVencidos._sum.total ?? 0) },
     { texto: "Facturas con diferencias sin aprobar", n: conDif, href: "/facturas?control=CON_DIFERENCIAS", grave: true },
     { texto: "Compras críticas objetadas", n: objetadas, href: "/solicitudes", grave: true },
+    { texto: "Proveedores sin evaluación anual del comité", n: aEvaluar.length, href: "/proveedores?evaluar=1", grave: false },
+    { texto: "Categorías críticas con menos de dos proveedores aprobados", n: sinRespaldo.length, href: "/proveedores", grave: false },
   ];
   void u;
   return items;

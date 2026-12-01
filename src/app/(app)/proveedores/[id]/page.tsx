@@ -9,6 +9,7 @@ import { ActionForm, Submit } from "@/components/forms";
 import { ProveedorForm } from "@/components/ProveedorForm";
 import { Historial } from "@/components/Documento";
 import { contactoAction, documentoAction, evaluacionAction } from "@/app/actions/proveedores";
+import { desempenoProveedor, criticasSinRespaldo, MESES_EVALUACION } from "@/lib/pes03";
 
 export default async function ProveedorDetalle({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -17,25 +18,19 @@ export default async function ProveedorDetalle({ params }: { params: Promise<{ i
     where: { id },
     include: {
       categorias: true, contactos: true, documentos: { orderBy: { venceEl: "asc" } }, evaluaciones: { orderBy: { fecha: "desc" } },
-      ordenes: { include: { recepciones: { include: { items: true } } }, orderBy: { emitidaEl: "desc" } },
+      ordenes: { orderBy: { emitidaEl: "desc" } },
     },
   });
   if (!p) notFound();
   const puedeEditar = tieneRol(u, "COMPRAS", "ADMIN", "GERENTE_AF");
   const categorias = await prisma.categoria.findMany({ orderBy: { nombre: "asc" } });
 
-  // Indicadores automáticos a partir de las recepciones.
-  const conPlazo = p.ordenes.filter((o) => o.plazoEntregaDias != null && o.recepciones.length && o.estado !== "ANULADA");
-  const aTiempo = conPlazo.filter((o) => {
-    const limite = o.emitidaEl.getTime() + (o.plazoEntregaDias! + 1) * 86_400_000;
-    return o.recepciones[0].fecha.getTime() <= limite;
-  }).length;
-  const recibido = p.ordenes.flatMap((o) => o.recepciones.flatMap((r) => r.items));
-  const totRec = recibido.reduce((a, i) => a + Number(i.cantidadRecibida) + Number(i.cantidadRechazada), 0);
-  const totRech = recibido.reduce((a, i) => a + Number(i.cantidadRechazada), 0);
-  const comprado = p.ordenes.filter((o) => o.estado !== "ANULADA" && o.moneda === "ARS").reduce((a, o) => a + Number(o.total), 0);
-  const tiposAprobados = await prisma.proveedor.count({ where: { estado: "APROBADO", categorias: { some: { esServicio: true, esCritica: true, id: { in: p.categorias.map((c) => c.id) } } } } });
-  const esServicioCritico = p.categorias.some((c) => c.esServicio && c.esCritica);
+  // Desempeño de los últimos 12 meses (RI-12 "Validación de compras") y controles del PES-03.
+  const d = await desempenoProveedor(p.id);
+  const ultimaEval = p.evaluaciones[0]?.fecha ?? null;
+  const evalVencida = (p.estado === "APROBADO" || d.ocs > 0) && p.estado !== "BAJA" && (!ultimaEval || ultimaEval.getTime() < Date.now() - MESES_EVALUACION * 30 * 86_400_000);
+  const sinRespaldo = (await criticasSinRespaldo()).filter((c) => p.categorias.some((x) => x.id === c.id));
+  const pct = (n: number | null, dec = 0) => (n === null ? "—" : `${n.toFixed(dec)} %`);
 
   return (
     <>
@@ -44,12 +39,22 @@ export default async function ProveedorDetalle({ params }: { params: Promise<{ i
         subtitle={`CUIT ${cuitFmt(p.cuit)}`}
       />
       <div className="space-y-4">
-        {esServicioCritico && tiposAprobados < 2 && <Alerta tipo="warn">Servicio crítico con un solo proveedor aprobado. El PES-03 (6.5.2.1) pide duplicar la contratación.</Alerta>}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Órdenes de compra</div><div className="text-2xl font-bold">{p.ordenes.length}</div></div>
-          <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Comprado (ARS, con IVA)</div><div className="text-2xl font-bold">{money(comprado)}</div></div>
-          <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Entregas a tiempo</div><div className="text-2xl font-bold">{conPlazo.length ? `${Math.round((aTiempo / conPlazo.length) * 100)} %` : "—"}</div></div>
-          <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Rechazos en recepción</div><div className="text-2xl font-bold">{totRec ? `${((totRech / totRec) * 100).toFixed(1)} %` : "—"}</div></div>
+        {sinRespaldo.map((c) => (
+          <Alerta key={c.id} tipo="warn">
+            {c.nombre}: {c.aprobados.length ? "es el único proveedor aprobado" : "no hay proveedores aprobados"} de esta categoría crítica.{" "}
+            {p.categorias.find((x) => x.id === c.id)?.esServicio ? "El PES-03 (6.5.2.1) pide duplicar la contratación de los servicios críticos." : "Conviene tener un segundo proveedor aprobado de respaldo."}
+          </Alerta>
+        ))}
+        {evalVencida && <Alerta tipo="warn">{ultimaEval ? `La última evaluación del comité es del ${fecha(ultimaEval)}.` : "Nunca fue evaluado por el comité."} El PES-03 (6.2.1.2) pide evaluarlo una vez por año. Abajo están los datos de desempeño para hacerlo.</Alerta>}
+        <div>
+          <h2 className="mb-2 text-sm font-semibold text-slate-600">Desempeño de los últimos 12 meses</h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Órdenes de compra</div><div className="text-2xl font-bold">{d.ocs}</div><div className="text-xs text-slate-500">{money(d.monto)} con IVA</div></div>
+            <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Entregas a tiempo</div><div className="text-2xl font-bold">{pct(d.pctATiempo)}</div><div className="text-xs text-slate-500">{d.aTiempo} de {d.entregas}{d.demoraPromedio !== null && ` · atraso prom. ${d.demoraPromedio.toFixed(1)} días`}</div></div>
+            <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Rechazos en recepción</div><div className="text-2xl font-bold">{pct(d.pctRechazo, 1)}</div><div className="text-xs text-slate-500">{d.unidadesRechazadas} de {d.unidadesRecibidas + d.unidadesRechazadas} u.</div></div>
+            <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Renglones no conformes</div><div className="text-2xl font-bold">{d.noConformes}</div><div className="text-xs text-slate-500">estado distinto de conforme</div></div>
+            <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Facturas con diferencias</div><div className="text-2xl font-bold">{d.facturasConDiferencias}</div><div className="text-xs text-slate-500">de {d.facturas} facturas</div></div>
+          </div>
         </div>
 
         <div className="grid gap-4 lg:grid-cols-3">
@@ -104,7 +109,8 @@ export default async function ProveedorDetalle({ params }: { params: Promise<{ i
                 <ActionForm action={evaluacionAction} className="grid grid-cols-2 gap-2 sm:grid-cols-4" resetOnOk>
                   <input type="hidden" name="proveedorId" value={p.id} />
                   <div><label className="label">Período</label><input name="periodo" className="input" defaultValue={new Date().getFullYear()} /></div>
-                  {["plazos", "calidad", "precio"].map((k) => <div key={k}><label className="label">{k} (1-5)</label><input name={k} type="number" min="1" max="5" className="input" required /></div>)}
+                  {["plazos", "calidad", "precio"].map((k) => <div key={k}><label className="label">{k} (1-5)</label><input name={k} type="number" min="1" max="5" className="input" required defaultValue={k === "plazos" ? d.sugerido?.plazos : k === "calidad" ? d.sugerido?.calidad : undefined} /></div>)}
+                  {d.sugerido && <p className="col-span-2 text-xs text-slate-500 sm:col-span-4">Plazos y calidad vienen sugeridos según el desempeño de los últimos 12 meses ({pct(d.pctATiempo)} a tiempo, {pct(d.pctRechazo, 1)} de rechazos). El comité puede cambiarlos.</p>}
                   <div><label className="label">Resultado</label><select name="resultado" className="input" defaultValue="APROBADO"><option value="APROBADO">Aprobado</option><option value="POTENCIAL">Potencial (en desarrollo)</option><option value="SUSPENDIDO">Suspendido</option></select></div>
                   <div className="col-span-2"><label className="label">Comité</label><input name="comite" className="input" placeholder="Integrantes" /></div>
                   <div className="col-span-2 sm:col-span-4"><label className="label">Observaciones</label><input name="observaciones" className="input" /></div>
