@@ -17,6 +17,9 @@ function getTransport() {
   return transport;
 }
 
+const appUrl = () =>
+  process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+
 export async function enviarEmail(opts: {
   to: string;
   subject: string;
@@ -44,7 +47,7 @@ export async function notificar(tx: Tx, usuarioIds: string[], titulo: string, me
   if (!ids.length) return;
   await tx.notificacion.createMany({ data: ids.map((usuarioId) => ({ usuarioId, titulo, mensaje, url })) });
   const usuarios = await tx.usuario.findMany({ where: { id: { in: ids }, activo: true }, select: { email: true } });
-  const link = url ? `${process.env.APP_URL || ""}${url}` : "";
+  const link = url ? `${appUrl()}${url}` : "";
   // El email no bloquea la operación.
   void Promise.all(usuarios.map((u) => enviarEmail({ to: u.email, subject: titulo, text: `${mensaje}\n\n${link}` })));
 }

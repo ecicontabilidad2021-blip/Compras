@@ -30,6 +30,15 @@ npm run dev                 # desarrollo en http://localhost:3000
 npm run build && npm start
 ```
 
+### Publicar en Vercel (sin instalar nada)
+
+1. Entrá a vercel.com con tu cuenta de GitHub e importá el repositorio.
+2. En el proyecto, **Storage → Create Database → Neon** (plan gratuito) y conectala: Vercel agrega `DATABASE_URL` y `DATABASE_URL_UNPOOLED` solo.
+3. En **Settings → Environment Variables** agregá `AUTH_SECRET` (una clave larga al azar).
+4. **Deployments → Redeploy.** El build (`npm run vercel-build`) aplica las migraciones y, si la base está vacía, carga los datos de ejemplo. Nunca borra datos existentes.
+
+En Vercel los adjuntos se guardan en `/tmp` y se pierden cuando el servidor se reinicia, y cada archivo puede pesar hasta unos 4 MB: alcanza para probar; para producción hay que usar un almacenamiento externo (S3, R2 o Vercel Blob). El plan gratuito de Vercel es para uso no comercial; para usarlo en la operación real corresponde el plan Pro u otro hosting.
+
 `npm run db:reset` borra todo, vuelve a crear las tablas y recarga los datos de ejemplo.
 
 ### Email
