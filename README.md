@@ -111,6 +111,17 @@ Para probarlo: `tesoreria@eci.test` (**Facturas y pagos**: hay una factura venci
 - **Críticos duplicados (6.5.2.1).** Se avisa cuando una categoría crítica tiene menos de dos proveedores aprobados (para servicios críticos el PES-03 lo exige; para insumos críticos es un respaldo recomendado).
 - **Legajo de pago para el proveedor (6.4.2.1 F).** Desde cada factura se baja un PDF con toda la trazabilidad que respalda el pago: solicitud y aprobaciones, OC, recepciones con lotes, factura con su control de 3 vías y aprobación de diferencias, pagos y espacio para firmas.
 
+## Carga de datos reales desde Excel
+
+En **Administración → Carga de datos desde Excel** (`/admin/importar`) se descarga una planilla con una hoja de instrucciones y una hoja por tipo de dato: Sedes, Unidades, Usuarios, Roles, Áreas, Centros de costo, Categorías, Proveedores, Productos y Stock inicial. La fila 2 de cada hoja explica cada columna con un ejemplo, las obligatorias están en rojo y los valores fijos tienen lista desplegable.
+
+- **Revisar sin guardar** valida todo y muestra cada problema con hoja y fila. **Importar** graba. Todo corre en una sola transacción: con un error no se graba nada.
+- Lo que ya existe se actualiza y lo nuevo se agrega. Se reconoce por nombre de sede, código de unidad, email, nombre de área, código de centro de costo, nombre de categoría, CUIT y código de producto.
+- **Borrar los datos de ejemplo** (pide escribir BORRAR): vacía solicitudes, compras, facturas, stock, proveedores, catálogo, usuarios y la numeración, y deja sólo lo de la planilla. Conserva las reglas de aprobación y los parámetros. Exige al menos un usuario Administrador en la planilla. También borra el tipo de cambio de ejemplo: hay que cargar el real antes de cotizar en dólares.
+- El stock inicial entra como movimiento «Inventario inicial» y fija la cantidad contada por sede y lote.
+- «Descargar con los datos actuales» exporta lo cargado en el mismo formato (sin contraseñas), para corregir y volver a subir.
+- Cada usuario puede cambiar su contraseña en **Mi contraseña** (menú lateral).
+
 ## Circuito de la solicitud
 
 Borrador → En aprobación → Aprobada → En cotización → Adjudicada → OC emitida → Recibida parcial → Recibida → Cerrada, con desvíos a Observada (vuelve al solicitante), Rechazada y Cancelada. Una **Crítica** salta la aprobación previa (Compra crítica en curso), permite compra directa y genera una aprobación posterior que se ratifica u objeta sin frenar la compra.

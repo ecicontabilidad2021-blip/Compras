@@ -23,7 +23,7 @@ type Mov = {
 };
 
 /** Aplica un movimiento sobre un lote concreto. No permite saldos negativos. */
-async function mover(tx: Tx, m: Mov) {
+export async function mover(tx: Tx, m: Mov) {
   const sp = await tx.stockProducto.upsert({
     where: { sedeId_productoId: { sedeId: m.sedeId, productoId: m.productoId } },
     update: { cantidad: { increment: m.cantidad } },

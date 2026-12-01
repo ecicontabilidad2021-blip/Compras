@@ -28,7 +28,8 @@ export function Nav({ items, usuario, cargo, noLeidas, logout }: { items: NavIte
     <div className="border-t border-slate-700 pt-3 text-xs text-slate-300">
       <div className="font-semibold text-white">{usuario}</div>
       <div>{cargo}</div>
-      <form action={logout}><button className="mt-2 text-sky-300 hover:underline">Cerrar sesión</button></form>
+      <Link href="/cuenta" onClick={() => setOpen(false)} className="mt-2 block text-sky-300 hover:underline">Mi contraseña</Link>
+      <form action={logout}><button className="mt-1 text-sky-300 hover:underline">Cerrar sesión</button></form>
     </div>
   );
   const titulo = (
