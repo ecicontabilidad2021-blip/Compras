@@ -29,6 +29,7 @@ export default async function FacturaDetalle({ params }: { params: Promise<{ id:
       <PageHeader
         title={<span className="flex flex-wrap items-center gap-2">Factura {f.tipo} {f.puntoVenta}-{f.numero} <Badge color={COLOR_CONTROL[f.estadoControl]}>{ESTADO_CONTROL[f.estadoControl]}</Badge> <Badge color={COLOR_PAGO[f.estadoPago]}>{ESTADO_PAGO[f.estadoPago]}</Badge></span>}
         subtitle={<>{f.proveedor.razonSocial} · OC <Link className="link" href={`/ordenes/${f.ordenId}`}>{f.orden.numero}</Link> · cargada por {f.cargo.nombre} el {fechaHora(f.createdAt)}</>}
+        actions={<a href={`/facturas/${f.id}/legajo`} target="_blank" className="btn-secondary" title="Solicitud, aprobaciones, OC, recepciones, factura, control de 3 vías y pagos en un PDF">Legajo de pago (PDF)</a>}
       />
       <div className="space-y-4">
         {f.estadoPago === "ANULADA" && <Alerta tipo="error">Anulada: {f.motivoAnulacion}</Alerta>}
