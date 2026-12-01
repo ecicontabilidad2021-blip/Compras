@@ -7,7 +7,7 @@ import { PrismaClient, type Rol } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { PARAMETROS_DEFAULT } from "../src/lib/parametros";
 import type { UsuarioSesion } from "../src/lib/permisos";
-import { guardarSolicitud, enviarSolicitud, decidirAprobacion, type ItemInput } from "../src/lib/solicitudes";
+import { guardarSolicitud, enviarSolicitud, decidirAprobacion, aprobadoresDe, type ItemInput } from "../src/lib/solicitudes";
 import { pedirCotizaciones, cargarCotizacion, adjudicar, emitirOC, compraDirectaCritica, marcarOCEnviada } from "../src/lib/compras";
 import { registrarRecepcion, validarRecepcion } from "../src/lib/recepcion";
 import { cargarFactura, registrarPago, tipoEsperado } from "../src/lib/facturacion";
@@ -118,8 +118,13 @@ async function main() {
     ["CC-500", "Equipamiento biomédico", "Dirección médica", null],
   ] as const;
   const cc: Record<string, string> = {};
+  // Responsable (gestor del costo) de cada centro: aprueba todas sus solicitudes después del jefe de área.
+  const responsableCC: Record<string, string> = {
+    "CC-100": "jefeops", "CC-101": "godoy", "CC-102": "guaymallen", "CC-103": "lasheras", "CC-104": "jefeops", "CC-105": "jefeops",
+    "CC-200": "coordmed", "CC-300": "flota", "CC-400": "gaf", "CC-500": "coordmed",
+  };
   for (const [codigo, nombre, a, s] of ccData)
-    cc[codigo] = (await prisma.centroCosto.create({ data: { codigo, nombre, areaId: area[a], sedeId: s ? sede[s] : null } })).id;
+    cc[codigo] = (await prisma.centroCosto.create({ data: { codigo, nombre, areaId: area[a], sedeId: s ? sede[s] : null, responsableId: user[responsableCC[codigo]] } })).id;
 
   // --- Categorías ----------------------------------------------------------
   const catData = [
@@ -131,12 +136,13 @@ async function main() {
   for (const [nombre, esCritica, exigeLote, esServicio] of catData)
     cat[nombre] = (await prisma.categoria.create({ data: { nombre, esCritica, exigeLote, esServicio } })).id;
 
-  // --- Reglas de aprobación (jefe de área siempre + escalamiento por monto) ---
+  // --- Reglas de aprobación (jefe de área y responsable del centro de costo siempre + escalamiento por monto) ---
   await prisma.reglaAprobacion.createMany({
     data: [
       { nombre: "Jefe de área", nivel: 1, montoDesde: 0, montoHasta: null, roles: ["JEFE_AREA"] },
-      { nombre: "Gerente de operaciones", nivel: 2, montoDesde: 500000, montoHasta: 2000000, roles: ["GERENTE_OPERACIONES"] },
-      { nombre: "Dirección o gerencia de administración y finanzas", nivel: 3, montoDesde: 2000000, montoHasta: null, roles: ["DIRECCION", "GERENTE_AF"] },
+      { id: "regla_responsable_cc", nombre: "Responsable del centro de costo", nivel: 2, montoDesde: 0, montoHasta: null, roles: ["RESPONSABLE_CC"] },
+      { nombre: "Gerente de operaciones", nivel: 3, montoDesde: 500000, montoHasta: null, roles: ["GERENTE_OPERACIONES"] },
+      { nombre: "Dirección o gerencia de administración y finanzas", nivel: 4, montoDesde: 2000000, montoHasta: null, roles: ["DIRECCION", "GERENTE_AF"] },
     ],
   });
 
@@ -250,6 +256,18 @@ async function main() {
   };
   const pendiente = async (solicitudId: string) =>
     (await prisma.aprobacion.findFirstOrThrow({ where: { solicitudId, decision: "PENDIENTE" }, orderBy: { nivel: "asc" } })).id;
+  const sesPorId = async (id: string) => ses(Object.keys(user).find((k) => user[k] === id)!);
+  /** Aprueba todos los niveles pendientes con quien corresponde a cada uno (comentario en el último). */
+  const aprobarTodo = async (solicitudId: string, comentario = "") => {
+    for (;;) {
+      const sol = await prisma.solicitud.findUniqueOrThrow({ where: { id: solicitudId } });
+      const a = await prisma.aprobacion.findFirst({ where: { solicitudId, decision: "PENDIENTE", esPosterior: false }, orderBy: { nivel: "asc" } });
+      if (!a || sol.estado !== "EN_APROBACION") return;
+      const ids = await aprobadoresDe(prisma, a, sol.solicitanteId);
+      const quedan = await prisma.aprobacion.count({ where: { solicitudId, decision: "PENDIENTE", esPosterior: false } });
+      await decidirAprobacion(await sesPorId(ids[0]), a.id, "APROBADA", quedan === 1 ? comentario : "");
+    }
+  };
 
   console.log("Generando solicitudes de ejemplo...");
 
@@ -289,8 +307,7 @@ async function main() {
   });
   await enviarSolicitud(S.coordmed, s5);
   // La coordinadora es jefa de su área: el nivel 1 lo toma el gerente de operaciones.
-  await decidirAprobacion(S.gerops, await pendiente(s5), "APROBADA", "");
-  await decidirAprobacion(S.direccion, await pendiente(s5), "APROBADA", "Prioridad para el primer trimestre.");
+  await aprobarTodo(s5, "Prioridad para el primer trimestre.");
 
   // 6. En cotización con 2 cotizaciones cargadas (descartables > $500.000)
   const s6 = await guardarSolicitud(S.farmacia, {
@@ -298,8 +315,7 @@ async function main() {
     justificacion: "Compra trimestral de descartables para farmacia central.", items: [it("DES-001", 40), it("DES-002", 1000), it("DES-005", 300)],
   });
   await enviarSolicitud(S.farmacia, s6);
-  await decidirAprobacion(S.coordmed, await pendiente(s6), "APROBADA", "");
-  await decidirAprobacion(S.gerops, await pendiente(s6), "APROBADA", "");
+  await aprobarTodo(s6);
   await pedirCotizaciones(S.compras, s6, [prov.andina, prov.dimemsa], false);
   const cots6 = await prisma.cotizacion.findMany({ where: { solicitudId: s6 }, include: { items: { include: { solicitudItem: true } } } });
   for (const [i, c] of cots6.entries()) {
@@ -317,7 +333,7 @@ async function main() {
     justificacion: "Recarga semanal de tubos de oxígeno.", items: [it("OXI-001", 12), it("OXI-002", 4)],
   });
   await enviarSolicitud(S.farmacia, s7);
-  await decidirAprobacion(S.coordmed, await pendiente(s7), "APROBADA", "");
+  await aprobarTodo(s7);
   await pedirCotizaciones(S.compras, s7, [prov.oxicuyo], false);
   const c7 = await prisma.cotizacion.findFirstOrThrow({ where: { solicitudId: s7 }, include: { items: { include: { solicitudItem: true } } } });
   await cargarCotizacion(S.compras, c7.id, {
@@ -334,7 +350,7 @@ async function main() {
     justificacion: "Reposición de medicamentos de emergencia.", items: [it("MED-002", 40), it("MED-003", 60), it("MED-004", 80)],
   });
   await enviarSolicitud(S.farmacia, s8);
-  await decidirAprobacion(S.coordmed, await pendiente(s8), "APROBADA", "");
+  await aprobarTodo(s8);
   await pedirCotizaciones(S.compras, s8, [prov.andina], false);
   const c8 = await prisma.cotizacion.findFirstOrThrow({ where: { solicitudId: s8 }, include: { items: { include: { solicitudItem: true } } } });
   await cargarCotizacion(S.compras, c8.id, {
@@ -373,7 +389,7 @@ async function main() {
   });
   await prisma.adjunto.create({ data: { entidad: "Solicitud", entidadId: s10, nombre: "receta-psicofarmacos.pdf", ruta: "ejemplo/receta-psicofarmacos.pdf", tamano: 0, subidoPorId: user.farmacia } });
   await enviarSolicitud(S.farmacia, s10);
-  await decidirAprobacion(S.coordmed, await pendiente(s10), "APROBADA", "");
+  await aprobarTodo(s10);
   await pedirCotizaciones(S.compras, s10, [prov.farmacia], false);
   const c10 = await prisma.cotizacion.findFirstOrThrow({ where: { solicitudId: s10 }, include: { items: { include: { solicitudItem: true } } } });
   await cargarCotizacion(S.compras, c10.id, {
@@ -397,7 +413,7 @@ async function main() {
     justificacion: "Insumos de oficina para administración.", items: [it("OFI-001", 20), it("OFI-002", 2)],
   });
   await enviarSolicitud(S.gaf, s11); // la GAF es jefa de su área: aprueba el gerente de operaciones
-  await decidirAprobacion(S.gerops, await pendiente(s11), "APROBADA", "");
+  await aprobarTodo(s11);
   await pedirCotizaciones(S.compras, s11, [prov.libreria], false);
   const c11 = await prisma.cotizacion.findFirstOrThrow({ where: { solicitudId: s11 }, include: { items: { include: { solicitudItem: true } } } });
   await cargarCotizacion(S.compras, c11.id, {
