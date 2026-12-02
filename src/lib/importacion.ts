@@ -203,7 +203,8 @@ function instrucciones(ws: ExcelJS.Worksheet) {
   const pasos = [
     "Completá las hojas en orden, de izquierda a derecha: cada hoja usa datos de las anteriores.",
     "La fila 2 de cada hoja explica la columna y trae un ejemplo. No hace falta borrarla: la app la saltea. Escribí tus datos desde la fila 3.",
-    "Las columnas en rojo y con * son obligatorias. Las azules son opcionales.",
+    "Las columnas en rojo y con * son obligatorias. Las azules son opcionales: podés dejarlas vacías y completarlas más adelante.",
+    "Las celdas vacías nunca borran nada: si un dato ya estaba cargado en la app, queda como estaba. Así podés ir completando de a poco y volver a subir la planilla. Para borrar un dato puntual, hacelo desde la pantalla de la app.",
     "Donde la celda muestra una flechita, elegí el valor de la lista.",
     "Las referencias se escriben igual que en su hoja: la sede de una unidad es un nombre de la hoja Sedes, el jefe de un área es un email de la hoja Usuarios, etc.",
     "En la app entrá a Administración → Carga de datos desde Excel, subí la planilla y tocá «Revisar sin guardar». Te muestra cada error con la hoja y la fila.",
@@ -363,8 +364,9 @@ function fechaCelda(c: Celda): Date | null | "error" {
   return "error";
 }
 
-function bool(c: Celda, porDefecto: boolean): boolean | "error" {
-  if (c === null) return porDefecto;
+/** Vacío = undefined: al crear se usa el valor por defecto y al actualizar no se toca. */
+function bool(c: Celda): boolean | undefined | "error" {
+  if (c === null) return undefined;
   if (typeof c === "boolean") return c;
   const s = norm(String(c));
   if (["si", "s", "x", "1", "true", "verdadero"].includes(s)) return true;
@@ -496,12 +498,12 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
     for (const r of datos[hoja]) {
       const nombre = obligatorio(r, "nombre", "Nombre");
       const tipo = enumDe<TipoSede>(TIPO_SEDE, r.v.tipo);
-      const activa = bool(r.v.activa, true);
+      const activa = bool(r.v.activa);
       if (!r.v.tipo) err(r.fila, "Falta «Tipo».");
       else if (tipo === "error") err(r.fila, `Tipo «${txt(r.v.tipo)}» no válido: tiene que ser Casa central o Base.`);
       if (activa === "error") err(r.fila, "«Activa» tiene que ser Sí o No.");
       if (!nombre || rep(r, nombre, "La sede") || !tipo || tipo === "error" || activa === "error") continue;
-      const data = { nombre, tipo, direccion: txt(r.v.direccion) || null, activa };
+      const data = { nombre, tipo, direccion: txt(r.v.direccion) || undefined, activa };
       const id = sedes.get(norm(nombre));
       if (id) await tx.sede.update({ where: { id }, data });
       else sedes.set(norm(nombre), (await tx.sede.create({ data })).id);
@@ -541,7 +543,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
         continue;
       }
       if (!tipo || tipo === "error" || estado === "error" || !sedeId) continue;
-      const data = { codigo, dominio: patente, tipo, sedeId, estado: estado ?? "OPERATIVA" };
+      const data = { codigo, dominio: patente, tipo, sedeId, estado: estado ?? undefined };
       const ex = porCodigo.get(norm(codigo));
       if (ex) await tx.unidadMovil.update({ where: { id: ex.id }, data });
       else await tx.unidadMovil.create({ data });
@@ -579,7 +581,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
     for (const r of datos[hoja]) {
       const nombre = obligatorio(r, "nombre", "Nombre y apellido");
       const email = obligatorio(r, "email", "Email").toLowerCase();
-      const activo = bool(r.v.activo, true);
+      const activo = bool(r.v.activo);
       if (activo === "error") err(r.fila, "«Activo» tiene que ser Sí o No.");
       if (email && !emailOk(email)) err(r.fila, `El email «${email}» no es válido.`);
       const pass = txt(r.v.contrasena);
@@ -589,7 +591,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       const roles = rolesPorEmail.get(email);
       if (!id && email && !roles?.length) err(r.fila, `${email} no tiene ningún rol: agregalo en la hoja Roles.`);
       if (!nombre || !email || !emailOk(email) || rep(r, email, "El email") || activo === "error" || (pass && pass.length < 8) || (!id && (!pass || !roles?.length))) continue;
-      const data = { nombre, email, cargo: txt(r.v.cargo) || null, activo, ...(hashes.get(r.fila) ? { passwordHash: hashes.get(r.fila)! } : {}) };
+      const data = { nombre, email, cargo: txt(r.v.cargo) || undefined, activo, ...(hashes.get(r.fila) ? { passwordHash: hashes.get(r.fila)! } : {}) };
       let uid = id;
       if (id) await tx.usuario.update({ where: { id }, data });
       else uid = (await tx.usuario.create({ data: { ...data, passwordHash: data.passwordHash! } })).id;
@@ -598,7 +600,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
         await tx.usuarioRol.deleteMany({ where: { usuarioId: uid, rol: { not: "RESPONSABLE_CC" } } });
         await tx.usuarioRol.createMany({ data: roles.map((x) => ({ ...x, usuarioId: uid! })) });
       }
-      if (activo && roles?.some((x) => x.rol === "ADMIN" && !x.sedeId)) {
+      if (activo !== false && roles?.some((x) => x.rol === "ADMIN" && !x.sedeId)) {
         admins++;
         primerAdmin ??= uid!;
       }
@@ -615,12 +617,13 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
     if (op.reemplazar && !admins)
       errores.unshift({ hoja, fila: null, mensaje: "Para borrar los datos de ejemplo tiene que haber al menos un usuario activo con el rol Administrador (con la sede vacía), porque los usuarios de prueba se borran." });
   }
-  const usuarioDe = (r: FilaLeida, key: string, nombre: string): string | null | undefined => {
+  /** Email de un usuario: vacío = undefined (no se toca lo cargado), inexistente = "error". */
+  const usuarioDe = (r: FilaLeida, key: string, nombre: string): string | undefined | "error" => {
     const t = txt(r.v[key]).toLowerCase();
-    if (!t) return null;
+    if (!t) return undefined;
     const id = usuarios.get(t);
     if (!id) err(r.fila, `${nombre}: el email ${t} no está en la hoja Usuarios.`);
-    return id;
+    return id ?? "error";
   };
 
   // --- Áreas ---------------------------------------------------------------
@@ -631,7 +634,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
     for (const r of datos[hoja]) {
       const nombre = obligatorio(r, "nombre", "Nombre");
       const jefeId = usuarioDe(r, "jefe", "Jefe");
-      if (!nombre || rep(r, nombre, "El área") || jefeId === undefined) continue;
+      if (!nombre || rep(r, nombre, "El área") || jefeId === "error") continue;
       const id = areas.get(norm(nombre));
       if (id) await tx.area.update({ where: { id }, data: { nombre, jefeId } });
       else areas.set(norm(nombre), (await tx.area.create({ data: { nombre, jefeId } })).id);
@@ -652,10 +655,10 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       if (areaTxt && !areaId) err(r.fila, `El área «${areaTxt}» no existe: tiene que estar escrita igual que en la hoja Áreas.`);
       const sedeId = sedeDe(r, "sede", false);
       const responsableId = usuarioDe(r, "responsable", "Responsable");
-      const activo = bool(r.v.activo, true);
+      const activo = bool(r.v.activo);
       if (activo === "error") err(r.fila, "«Activo» tiene que ser Sí o No.");
-      if (!codigo || !nombre || rep(r, codigo, "El código") || !areaId || sedeId === undefined || responsableId === undefined || activo === "error") continue;
-      const data = { codigo, nombre, areaId, sedeId, responsableId, activo };
+      if (!codigo || !nombre || rep(r, codigo, "El código") || !areaId || sedeId === undefined || responsableId === "error" || activo === "error") continue;
+      const data = { codigo, nombre, areaId, sedeId: sedeId ?? undefined, responsableId, activo };
       const id = existentes.get(norm(codigo));
       if (id) await tx.centroCosto.update({ where: { id }, data });
       else await tx.centroCosto.create({ data });
@@ -671,10 +674,10 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
     const padres: [FilaLeida, string, string][] = [];
     for (const r of datos[hoja]) {
       const nombre = obligatorio(r, "nombre", "Nombre");
-      const [esCritica, exigeLote, esServicio] = [bool(r.v.critica, false), bool(r.v.lote, false), bool(r.v.servicio, false)];
+      const [esCritica, exigeLote, esServicio] = [bool(r.v.critica), bool(r.v.lote), bool(r.v.servicio)];
       if ([esCritica, exigeLote, esServicio].includes("error")) err(r.fila, "«Crítica», «Lleva lote» y «Es servicio» tienen que ser Sí o No.");
       if (!nombre || rep(r, nombre, "La categoría") || [esCritica, exigeLote, esServicio].includes("error")) continue;
-      const data = { nombre, esCritica: esCritica as boolean, exigeLote: exigeLote as boolean, esServicio: esServicio as boolean };
+      const data = { nombre, esCritica: esCritica as boolean | undefined, exigeLote: exigeLote as boolean | undefined, esServicio: esServicio as boolean | undefined };
       const ex = categorias.get(norm(nombre));
       const c = ex ? await tx.categoria.update({ where: { id: ex.id }, data }) : await tx.categoria.create({ data });
       categorias.set(norm(nombre), c);
@@ -714,7 +717,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       if (iva === "error") err(r.fila, `Condición IVA «${txt(r.v.condicionIva)}» no válida: elegila de la lista.`);
       const estado = enumDe<EstadoProveedor>(ESTADO_PROVEEDOR, r.v.estado);
       if (estado === "error") err(r.fila, `Estado «${txt(r.v.estado)}» no válido: Potencial, Aprobado, Suspendido o Baja.`);
-      const esFarmacia = bool(r.v.esFarmacia, false);
+      const esFarmacia = bool(r.v.esFarmacia);
       if (esFarmacia === "error") err(r.fila, "«Es droguería o farmacia» tiene que ser Sí o No.");
       const rubros: string[] = [];
       for (const n of txt(r.v.rubros).split(/[;\n]/).map((x) => x.trim()).filter(Boolean)) {
@@ -726,18 +729,18 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       emails.forEach((e) => e && !emailOk(e) && err(r.fila, `El email «${e}» no es válido.`));
       if (!cuitValido(cuit) || !razonSocial || rep(r, cuit, "El CUIT") || !iva || iva === "error" || estado === "error" || esFarmacia === "error" || emails.some((e) => e && !emailOk(e))) continue;
       const data = {
-        cuit, razonSocial, nombreFantasia: txt(r.v.nombreFantasia) || null, condicionIva: iva, esFarmacia, domicilio: txt(r.v.domicilio) || null,
-        localidad: txt(r.v.localidad) || null, emailOC: emails[0] || null, telefono: txt(r.v.telefono) || null, condicionPago: txt(r.v.condicionPago) || null,
-        observaciones: txt(r.v.observaciones) || null, ...(estado ? { estado } : {}),
+        cuit, razonSocial, nombreFantasia: txt(r.v.nombreFantasia) || undefined, condicionIva: iva, esFarmacia, domicilio: txt(r.v.domicilio) || undefined,
+        localidad: txt(r.v.localidad) || undefined, emailOC: emails[0] || undefined, telefono: txt(r.v.telefono) || undefined, condicionPago: txt(r.v.condicionPago) || undefined,
+        observaciones: txt(r.v.observaciones) || undefined, ...(estado ? { estado } : {}),
       };
       const id = proveedores.get(cuit);
       const p = id
-        ? await tx.proveedor.update({ where: { id }, data: { ...data, categorias: { set: rubros.map((x) => ({ id: x })) } } })
+        ? await tx.proveedor.update({ where: { id }, data: { ...data, ...(txt(r.v.rubros) ? { categorias: { set: rubros.map((x) => ({ id: x })) } } : {}) } })
         : await tx.proveedor.create({ data: { ...data, categorias: { connect: rubros.map((x) => ({ id: x })) } } });
       proveedores.set(cuit, p.id);
       const contacto = txt(r.v.contactoNombre);
       if (contacto) {
-        const cdata = { nombre: contacto, cargo: txt(r.v.contactoCargo) || null, telefono: txt(r.v.contactoTelefono) || null, email: emails[1] || null };
+        const cdata = { nombre: contacto, cargo: txt(r.v.contactoCargo) || undefined, telefono: txt(r.v.contactoTelefono) || undefined, email: emails[1] || undefined };
         const ex = (await tx.contactoProveedor.findMany({ where: { proveedorId: p.id } })).find((c) => norm(c.nombre) === norm(contacto));
         if (ex) await tx.contactoProveedor.update({ where: { id: ex.id }, data: cdata });
         else await tx.contactoProveedor.create({ data: { ...cdata, proveedorId: p.id } });
@@ -761,7 +764,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       if (controlado === "error") err(r.fila, `«Controlado» tiene que ser No, Psicotrópico o Estupefaciente.`);
       const precio = numero(r.v.precio);
       if (precio === "error" || (typeof precio === "number" && precio < 0)) err(r.fila, `El precio «${txt(r.v.precio)}» no es un número válido.`);
-      const activo = bool(r.v.activo, true);
+      const activo = bool(r.v.activo);
       if (activo === "error") err(r.fila, "«Activo» tiene que ser Sí o No.");
       let proveedorId: string | undefined;
       if (r.v.proveedor !== null) {
@@ -769,15 +772,15 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
         if (!proveedorId) err(r.fila, `El proveedor con CUIT ${txt(r.v.proveedor)} no está en la hoja Proveedores.`);
       }
       if (!codigo || !descripcion || rep(r, codigo, "El código") || !cat || controlado === "error" || precio === "error" || (typeof precio === "number" && precio < 0) || activo === "error" || (r.v.proveedor !== null && !proveedorId)) continue;
+      const ex = productos.get(norm(codigo));
       const data = {
-        codigo, descripcion, unidadMedida: txt(r.v.unidad) || "unidad", categoriaId: cat.id, controlado: controlado ?? "NO", activo,
+        codigo, descripcion, unidadMedida: txt(r.v.unidad) || (ex ? undefined : "unidad"), categoriaId: cat.id, controlado: controlado ?? undefined, activo,
         ...(precio !== null ? { ultimoPrecio: precio, ultimaMoneda: "ARS" as const } : {}),
       };
-      const ex = productos.get(norm(codigo));
-      const p = ex ? await tx.producto.update({ where: { id: ex.id }, data }) : await tx.producto.create({ data });
+      const p = ex ? await tx.producto.update({ where: { id: ex.id }, data }) : await tx.producto.create({ data: { ...data, unidadMedida: data.unidadMedida ?? "unidad" } });
       productos.set(norm(codigo), p);
       if (proveedorId) {
-        const pp = { codigoProveedor: txt(r.v.codigoProveedor) || null, ...(precio !== null ? { ultimoPrecio: precio, fechaPrecio: new Date() } : {}) };
+        const pp = { codigoProveedor: txt(r.v.codigoProveedor) || undefined, ...(precio !== null ? { ultimoPrecio: precio, fechaPrecio: new Date() } : {}) };
         await tx.productoProveedor.upsert({
           where: { productoId_proveedorId: { productoId: p.id, proveedorId } },
           update: pp, create: { productoId: p.id, proveedorId, ...pp },

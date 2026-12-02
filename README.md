@@ -116,7 +116,7 @@ Para probarlo: `tesoreria@eci.test` (**Facturas y pagos**: hay una factura venci
 En **Administración → Carga de datos desde Excel** (`/admin/importar`) se descarga una planilla con una hoja de instrucciones y una hoja por tipo de dato: Sedes, Unidades, Usuarios, Roles, Áreas, Centros de costo, Categorías, Proveedores, Productos y Stock inicial. La fila 2 de cada hoja explica cada columna con un ejemplo, las obligatorias están en rojo y los valores fijos tienen lista desplegable.
 
 - **Revisar sin guardar** valida todo y muestra cada problema con hoja y fila. **Importar** graba. Todo corre en una sola transacción: con un error no se graba nada.
-- Lo que ya existe se actualiza y lo nuevo se agrega. Se reconoce por nombre de sede, código de unidad, email, nombre de área, código de centro de costo, nombre de categoría, CUIT y código de producto.
+- Lo que ya existe se actualiza y lo nuevo se agrega. Las celdas vacías no borran datos ya cargados, así que se puede completar de a poco. Se reconoce por nombre de sede, código de unidad, email, nombre de área, código de centro de costo, nombre de categoría, CUIT y código de producto.
 - **Borrar los datos de ejemplo** (pide escribir BORRAR): vacía solicitudes, compras, facturas, stock, proveedores, catálogo, usuarios y la numeración, y deja sólo lo de la planilla. Conserva las reglas de aprobación y los parámetros. Exige al menos un usuario Administrador en la planilla. También borra el tipo de cambio de ejemplo: hay que cargar el real antes de cotizar en dólares.
 - El stock inicial entra como movimiento «Inventario inicial» y fija la cantidad contada por sede y lote.
 - «Descargar con los datos actuales» exporta lo cargado en el mismo formato (sin contraseñas), para corregir y volver a subir.
