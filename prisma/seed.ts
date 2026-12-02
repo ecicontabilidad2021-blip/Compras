@@ -228,17 +228,35 @@ async function main() {
       },
     });
     prov[p.key] = created.id;
+    // Evaluaciones RI-12: inicial al alta y desempeño semestral. Dos aprobados sin la del último semestre, para ver la alerta.
+    const idx = Object.keys(prov).length - 1;
+    const anioAlta = [2009, 2015, 2018, 2003, 2020, 2022, 2018, 2012, 2010, 2019, 2023, 2026, 2021][idx] ?? 2020;
+    const critico = p.cats.some((c) => ["Medicamentos", "Descartables e insumos médicos", "Oxígeno medicinal", "Equipamiento biomédico", "Repuestos y servicios de flota", "Combustible", "Servicios técnicos"].includes(c));
+    await prisma.proveedor.update({ where: { id: created.id }, data: { anioAlta, esCritico: critico } });
     if (p.estado !== "POTENCIAL") {
-      const [pl, ca, pr] = p.estado === "SUSPENDIDO" ? [2, 2, 3] : [4, 5, 4];
-      // Dos proveedores con la evaluación anual vencida (PES-03 6.2.1.2), para ver la alerta.
-      const vieja = p.estado === "APROBADO" && evaluacionesViejas++ < 2;
+      const ant = Math.floor((2026 - anioAlta) / 5);
+      const ini = { antiguedad: ant, sgc: idx % 3 === 0 ? 2 : idx % 3 === 1 ? 1 : 0, calidad: 3, disponibilidad: 1, precio: 2, condicionesPago: 2 + (idx % 2), actitud: 3, rapidez: 2, entrega: idx % 4 === 0 ? 0 : 2, experiencia: 2, instalaciones: 2, referencias: 3 };
+      const P = Object.values(ini).reduce((x, y) => x + y, 0);
       await prisma.evaluacionProveedor.create({
-        data: {
-          proveedorId: created.id, periodo: vieja ? "2024" : "2025", fecha: vieja ? new Date("2025-09-20T12:00:00-03:00") : new Date("2025-12-15T12:00:00-03:00"), plazos: pl, calidad: ca, precio: pr,
-          puntaje: (pl + ca + pr) / 3, resultado: p.estado, comite: "Torres, Pereyra, Quiroga",
-          observaciones: p.estado === "SUSPENDIDO" ? "Entregas con vencimientos cortos y habilitación vencida." : null,
-        },
+        data: { proveedorId: created.id, tipo: "INICIAL", periodo: `${Math.max(anioAlta, 2020)}-S1`, fecha: new Date(`${Math.max(anioAlta, 2020)}-03-15T12:00:00-03:00`), criterios: ini, total: P, calificacion: P >= 30 ? "EXCELENTE" : P >= 15 ? "APTO" : P >= 10 ? "APTO_SEGUIMIENTO" : "NO_APTO", requiereVisita: false, comite: "Torres, Pereyra, Quiroga" },
       });
+      const susp = p.estado === "SUSPENDIDO";
+      const semestres: [string, Record<string, number>][] = [
+        ["2025-S1", susp ? { calidad: 1, precio: 1, condicionesPago: 1, actitud: 1 } : { calidad: 2, precio: 1 + (idx % 2), condicionesPago: 2, actitud: 1 + (idx % 2) }],
+        ["2025-S2", susp ? { calidad: 0, precio: 1, condicionesPago: 1, actitud: 1 } : { calidad: 2, precio: 2, condicionesPago: 1 + ((idx + 1) % 2), actitud: 2 }],
+      ];
+      const vieja = p.estado === "APROBADO" && evaluacionesViejas++ < 2;
+      if (!vieja && !susp) semestres.push(["2026-S1", { calidad: idx % 5 === 0 ? 1 : 2, precio: 2, condicionesPago: 2, actitud: idx % 3 === 0 ? 1 : 2 }]);
+      for (const [periodo, c] of semestres) {
+        const t = Object.values(c).reduce((x, y) => x + y, 0);
+        await prisma.evaluacionProveedor.create({
+          data: {
+            proveedorId: created.id, tipo: "DESEMPENO", periodo, fecha: new Date(`${periodo.slice(0, 4)}-${periodo.endsWith("1") ? "07-10" : "12-18"}T12:00:00-03:00`),
+            criterios: c, total: t, calificacion: t >= 7 ? "EXCELENTE" : t >= 5 ? "APTO" : "NO_APTO", resultado: p.estado, comite: "Torres, Pereyra, Quiroga",
+            observaciones: susp && periodo === "2025-S2" ? "Entregas con vencimientos cortos y habilitación vencida." : null,
+          },
+        });
+      }
     }
   }
 

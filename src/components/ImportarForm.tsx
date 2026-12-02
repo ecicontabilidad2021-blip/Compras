@@ -71,6 +71,12 @@ export function ImportarForm({ action }: { action: Accion }) {
               </table>
             </div>
           )}
+          {!!r.avisos?.length && r.errores.length === 0 && (
+            <details className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <summary className="cursor-pointer">{r.avisos.length} aviso(s) para revisar: no impiden la carga.</summary>
+              <ul className="mt-2 list-disc space-y-1 pl-5">{r.avisos.map((a, i) => <li key={i}>{a.hoja}, fila {a.fila}: {a.mensaje}</li>)}</ul>
+            </details>
+          )}
           {Object.keys(r.resumen).length > 0 && r.errores.length === 0 && (
             <table className="text-sm">
               <thead><tr className="text-left text-xs text-slate-500"><th className="pr-6">Hoja</th><th className="pr-6">Nuevos</th><th>Actualizados</th></tr></thead>

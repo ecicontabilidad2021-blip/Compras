@@ -158,7 +158,7 @@ export async function alertas(u: UsuarioSesion, sedeIds: string[] | null) {
     { texto: "Facturas con pago vencido", n: pagosVencidos._count, href: "/facturas?vencidas=1", grave: true, monto: Number(pagosVencidos._sum.total ?? 0) },
     { texto: "Facturas con diferencias sin aprobar", n: conDif, href: "/facturas?control=CON_DIFERENCIAS", grave: true },
     { texto: "Compras críticas objetadas", n: objetadas, href: "/solicitudes", grave: true },
-    { texto: "Proveedores sin evaluación anual del comité", n: aEvaluar.length, href: "/proveedores?evaluar=1", grave: false },
+    { texto: "Proveedores sin evaluación de desempeño del último semestre", n: aEvaluar.length, href: "/proveedores?evaluar=1", grave: false },
     { texto: "Categorías críticas con menos de dos proveedores aprobados", n: sinRespaldo.length, href: "/proveedores", grave: false },
   ];
   void u;

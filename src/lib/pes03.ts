@@ -1,7 +1,8 @@
 // Controles del PES-03 sobre proveedores:
-// - 6.2.1.2 evaluación anual por el comité, con datos objetivos de desempeño (RI-12 "Validación de compras").
+// - 6.2.1.2 evaluación periódica por el comité (semestral, RI-12 v4), con datos objetivos de desempeño.
 // - 6.5.2.1 insumos y servicios críticos "duplicados": al menos dos proveedores aprobados por categoría crítica.
 import { prisma } from "./db";
+import { puntosNoConformidades, rangoPeriodo, ultimoPeriodoCerrado } from "./evaluacion";
 
 const DIA = 86_400_000;
 export const MESES_EVALUACION = 12;
@@ -19,18 +20,30 @@ export type Desempeno = {
   noConformes: number; // renglones recibidos con estado distinto de conforme
   facturas: number;
   facturasConDiferencias: number;
-  sugerido: { plazos: number; calidad: number } | null;
+  cotizaciones: number; // cotizaciones recibidas
+  cotizacionesGanadas: number;
+  sugerido: { calidad: number } | null; // criterio "Calidad" del desempeño RI-12 (0 a 2)
 };
 
 /** Desempeño del proveedor en los últimos `meses` meses, a partir de OC, recepciones y facturas. */
 export async function desempenoProveedor(proveedorId: string, meses = MESES_EVALUACION): Promise<Desempeno> {
-  const desde = new Date(Date.now() - meses * 30 * DIA);
-  const [ocs, facturas] = await Promise.all([
+  return desempenoEnRango(proveedorId, new Date(Date.now() - meses * 30 * DIA), new Date(Date.now() + DIA));
+}
+
+/** Desempeño en un semestre ("2026-S1"): base objetiva de la evaluación de desempeño. */
+export async function desempenoPeriodo(proveedorId: string, periodo: string): Promise<Desempeno> {
+  const { desde, hasta } = rangoPeriodo(periodo);
+  return desempenoEnRango(proveedorId, desde, hasta);
+}
+
+async function desempenoEnRango(proveedorId: string, desde: Date, hasta: Date): Promise<Desempeno> {
+  const [ocs, facturas, cotizaciones] = await Promise.all([
     prisma.ordenCompra.findMany({
-      where: { proveedorId, estado: { not: "ANULADA" }, emitidaEl: { gte: desde } },
+      where: { proveedorId, estado: { not: "ANULADA" }, emitidaEl: { gte: desde, lt: hasta } },
       include: { recepciones: { include: { items: true }, orderBy: { fecha: "asc" } } },
     }),
-    prisma.factura.findMany({ where: { proveedorId, estadoPago: { not: "ANULADA" }, fecha: { gte: desde } }, select: { estadoControl: true } }),
+    prisma.factura.findMany({ where: { proveedorId, estadoPago: { not: "ANULADA" }, fecha: { gte: desde, lt: hasta } }, select: { estadoControl: true } }),
+    prisma.cotizacion.findMany({ where: { proveedorId, estado: { in: ["RECIBIDA", "ELEGIDA", "DESCARTADA"] }, pedidaEl: { gte: desde, lt: hasta } }, select: { estado: true } }),
   ]);
   let entregas = 0, aTiempo = 0, atrasoTotal = 0, tarde = 0, recibidas = 0, rechazadas = 0, noConformes = 0, monto = 0;
   for (const oc of ocs) {
@@ -50,35 +63,34 @@ export async function desempenoProveedor(proveedorId: string, meses = MESES_EVAL
   const pctATiempo = entregas ? (aTiempo / entregas) * 100 : null;
   const totalU = recibidas + rechazadas;
   const pctRechazo = totalU ? (rechazadas / totalU) * 100 : null;
-  // Escala orientativa 1–5 para el comité (no reemplaza su criterio).
-  const escala = (v: number, cortes: [number, number, number, number], mayorEsMejor: boolean) => {
-    const [a, b, c, d] = cortes;
-    if (mayorEsMejor) return v >= a ? 5 : v >= b ? 4 : v >= c ? 3 : v >= d ? 2 : 1;
-    return v <= a ? 5 : v <= b ? 4 : v <= c ? 3 : v <= d ? 2 : 1;
-  };
-  const sugerido = entregas
-    ? { plazos: escala(pctATiempo!, [95, 85, 70, 50], true), calidad: Math.max(1, escala(pctRechazo ?? 0, [0.5, 2, 5, 10], false) - (noConformes > 2 ? 1 : 0)) }
-    : null;
+  const sugerido = entregas ? { calidad: puntosNoConformidades(noConformes) } : null;
   return {
     ocs: ocs.length, monto, entregas, aTiempo, pctATiempo, demoraPromedio: tarde ? atrasoTotal / tarde : null,
     unidadesRecibidas: recibidas, unidadesRechazadas: rechazadas, pctRechazo, noConformes,
-    facturas: facturas.length, facturasConDiferencias: facturas.filter((f) => f.estadoControl !== "OK").length, sugerido,
+    facturas: facturas.length, facturasConDiferencias: facturas.filter((f) => f.estadoControl !== "OK").length,
+    cotizaciones: cotizaciones.length, cotizacionesGanadas: cotizaciones.filter((c) => c.estado === "ELEGIDA").length, sugerido,
   };
 }
 
-/** Proveedores aprobados (o potenciales con compras en el año) sin evaluación del comité en los últimos 12 meses. */
+/**
+ * Proveedores que tienen que tener la evaluación de desempeño del último semestre cerrado y no la tienen:
+ * los aprobados, y los demás (salvo baja) que tuvieron órdenes de compra en ese semestre.
+ */
 export async function evaluacionesVencidas() {
-  const limite = new Date(Date.now() - MESES_EVALUACION * 30 * DIA);
+  const periodo = ultimoPeriodoCerrado();
+  const { desde, hasta } = rangoPeriodo(periodo);
   const provs = await prisma.proveedor.findMany({
     where: {
-      OR: [{ estado: "APROBADO" }, { estado: "POTENCIAL", ordenes: { some: { emitidaEl: { gte: limite }, estado: { not: "ANULADA" } } } }],
+      evaluaciones: { none: { tipo: "DESEMPENO", periodo } },
+      OR: [{ estado: "APROBADO" }, { estado: { not: "BAJA" }, ordenes: { some: { emitidaEl: { gte: desde, lt: hasta }, estado: { not: "ANULADA" } } } }],
     },
-    include: { evaluaciones: { orderBy: { fecha: "desc" }, take: 1 }, categorias: { select: { esCritica: true } } },
-    orderBy: { razonSocial: "asc" },
+    include: { evaluaciones: { where: { tipo: "DESEMPENO" }, orderBy: { periodo: "desc" }, take: 1 } },
+    orderBy: [{ esCritico: "desc" }, { razonSocial: "asc" }],
   });
-  return provs
-    .filter((p) => !p.evaluaciones[0] || p.evaluaciones[0].fecha < limite)
-    .map((p) => ({ id: p.id, razonSocial: p.razonSocial, estado: p.estado, ultima: p.evaluaciones[0]?.fecha ?? null, critico: p.categorias.some((c) => c.esCritica) }));
+  return provs.map((p) => ({
+    id: p.id, razonSocial: p.razonSocial, estado: p.estado, periodo, critico: p.esCritico,
+    ultima: p.evaluaciones[0]?.fecha ?? null, ultimoPeriodo: p.evaluaciones[0]?.periodo ?? null,
+  }));
 }
 
 /** Categorías críticas con menos de dos proveedores aprobados (PES-03 6.5.2.1). */

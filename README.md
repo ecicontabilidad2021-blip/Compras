@@ -122,6 +122,16 @@ En **Administración → Carga de datos desde Excel** (`/admin/importar`) se des
 - «Descargar con los datos actuales» exporta lo cargado en el mismo formato (sin contraseñas), para corregir y volver a subir.
 - Cada usuario puede cambiar su contraseña en **Mi contraseña** (menú lateral).
 
+## Evaluación de proveedores (RI-12) y proveedores críticos
+
+- Cada proveedor tiene la marca **Proveedor crítico** (la define el comité; al migrar se marcó a los que proveen una categoría crítica) y el año desde el que es proveedor, que da la antigüedad.
+- **Evaluación inicial** (alta): 12 criterios del RI-12 v4, puntaje P. Excelente 30 o más · Apto 15 a 29 · Apto con seguimiento 10 a 14 · No apto 9 o menos.
+- **Evaluación de desempeño semestral** (2026-S1 = enero a junio, 2026-S2 = julio a diciembre): calidad, precio, condiciones de pago y actitud, de 0 a 2. Excelente 7 u 8 · Apto 5 o 6 · No apto 4 o menos. La calidad se sugiere con las no conformidades de las recepciones del semestre.
+- La alerta y el resumen diario piden la evaluación del último semestre cerrado a los aprobados y a los que tuvieron OC en ese semestre.
+- **Proveedores → Evaluaciones por semestre** compara todos los proveedores por período, con el resumen Excelente / Apto / No apto y la tendencia, y se descarga en Excel (resumen, comparativa e histórico detallado).
+- La planilla de carga tiene la hoja **Evaluaciones** para pasar las evaluaciones ya hechas. Los puntajes históricos mayores al máximo de la rúbrica se aceptan con un aviso; en pantalla se respeta la rúbrica.
+- Sedes, unidades, áreas, centros de costo y categorías se editan en **Administración → Datos de la empresa**.
+
 ## Circuito de la solicitud
 
 Borrador → En aprobación → Aprobada → En cotización → Adjudicada → OC emitida → Recibida parcial → Recibida → Cerrada, con desvíos a Observada (vuelve al solicitante), Rechazada y Cancelada. Una **Crítica** salta la aprobación previa (Compra crítica en curso), permite compra directa y genera una aprobación posterior que se ratifica u objeta sin frenar la compra.

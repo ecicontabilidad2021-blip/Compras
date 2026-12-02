@@ -8,6 +8,7 @@ import { auditar } from "./auditoria";
 import { mover } from "./stock";
 import { CONDICION_IVA, CONTROLADO, ESTADO_PROVEEDOR, ESTADO_UNIDAD, ROL, TIPO_SEDE } from "./labels";
 import { isoDate } from "./format";
+import { CRITERIOS_DESEMPENO, CRITERIOS_INICIAL, calificacionDesempeno, calificacionInicial, periodoValido, sumar } from "./evaluacion";
 
 type Tx = Prisma.TransactionClient;
 
@@ -107,6 +108,8 @@ export const HOJAS: Hoja[] = [
       { key: "condicionIva", header: "Condición IVA", req: true, ancho: 22, lista: Object.values(CONDICION_IVA), ayuda: "Elegí de la lista" },
       { key: "estado", header: "Estado", ancho: 12, lista: Object.values(ESTADO_PROVEEDOR), ayuda: "Vacío = Potencial. Aprobado = ya evaluado por el comité" },
       { key: "rubros", header: "Rubros", ancho: 34, ayuda: "Categorías que provee, separadas por punto y coma. Ej.: Medicamentos; Oxígeno medicinal" },
+      { key: "critico", header: "Proveedor crítico", ancho: 11, lista: SI_NO, ayuda: "Sí o No. Crítico para la operación (lo define el comité)" },
+      { key: "anioAlta", header: "Proveedor desde (año)", ancho: 11, ayuda: "Año de alta, para la antigüedad. Ej.: 2015" },
       { key: "esFarmacia", header: "Es droguería o farmacia", ancho: 12, lista: SI_NO, ayuda: "Sí o No. Vacío = No" },
       { key: "domicilio", header: "Domicilio", ancho: 30, ayuda: "Ej.: Mitre 1500" },
       { key: "localidad", header: "Localidad", ancho: 18, ayuda: "Ej.: Ciudad de Mendoza" },
@@ -117,6 +120,19 @@ export const HOJAS: Hoja[] = [
       { key: "contactoCargo", header: "Contacto: cargo", ancho: 18, ayuda: "Opcional" },
       { key: "contactoTelefono", header: "Contacto: teléfono", ancho: 16, ayuda: "Opcional" },
       { key: "contactoEmail", header: "Contacto: email", ancho: 26, ayuda: "Opcional" },
+      { key: "observaciones", header: "Observaciones", ancho: 30, ayuda: "Opcional" },
+    ],
+  },
+  {
+    nombre: "Evaluaciones",
+    para: "Evaluaciones del comité (RI-12) ya hechas: la inicial (12 criterios) y/o la de desempeño del semestre (4 criterios). Una fila por proveedor y semestre.",
+    cols: [
+      { key: "proveedor", header: "Proveedor (CUIT o razón social)", req: true, ancho: 30, ayuda: "CUIT o razón social igual que en la hoja Proveedores" },
+      { key: "periodo", header: "Período", req: true, ancho: 10, ayuda: "Semestre: 2026-S1 (enero a junio) o 2026-S2 (julio a diciembre)" },
+      ...CRITERIOS_INICIAL.map((c, i) => ({ key: `i_${c.clave}`, header: `${i + 1}- ${c.nombre}`, ancho: 10, ayuda: `Inicial. ${c.opciones ? c.opciones.map((o) => `${o.texto}: ${o.valor}`).join(" · ") : c.ayuda}` })),
+      { key: "requiereVisita", header: "Requiere visita", ancho: 9, lista: SI_NO, ayuda: "Inicial. Sí o No" },
+      ...CRITERIOS_DESEMPENO.map((c) => ({ key: `d_${c.clave}`, header: `Desemp. ${c.nombre}`, ancho: 10, ayuda: `Desempeño. ${c.opciones!.map((o) => `${o.texto}: ${o.valor}`).join(" · ")}` })),
+      { key: "comite", header: "Comité", ancho: 22, ayuda: "Opcional. Integrantes" },
       { key: "observaciones", header: "Observaciones", ancho: 30, ayuda: "Opcional" },
     ],
   },
@@ -236,7 +252,7 @@ async function datosActuales(): Promise<Record<string, Fila[]>> {
     prisma.area.findMany({ include: { jefe: true }, orderBy: { nombre: "asc" } }),
     prisma.centroCosto.findMany({ include: { area: true, sede: true, responsable: true }, orderBy: { codigo: "asc" } }),
     prisma.categoria.findMany({ include: { padre: true }, orderBy: { nombre: "asc" } }),
-    prisma.proveedor.findMany({ include: { categorias: true, contactos: { take: 1 } }, orderBy: { razonSocial: "asc" } }),
+    prisma.proveedor.findMany({ include: { categorias: true, contactos: { take: 1 }, evaluaciones: { orderBy: { periodo: "asc" } } }, orderBy: { razonSocial: "asc" } }),
     prisma.producto.findMany({ include: { categoria: true, proveedores: { include: { proveedor: true }, orderBy: { fechaPrecio: "desc" }, take: 1 } }, orderBy: { codigo: "asc" } }),
     prisma.stockLote.findMany({ where: { cantidad: { gt: 0 } }, include: { sede: true, producto: true, lote: true }, orderBy: [{ sede: { nombre: "asc" } }, { producto: { codigo: "asc" } }] }),
   ]);
@@ -253,10 +269,24 @@ async function datosActuales(): Promise<Record<string, Fila[]>> {
     Categorías: cats.map((c) => ({ nombre: c.nombre, padre: c.padre?.nombre ?? null, critica: siNo(c.esCritica), lote: siNo(c.exigeLote), servicio: siNo(c.esServicio) })),
     Proveedores: provs.map((p) => ({
       cuit: formatoCuit(p.cuit), razonSocial: p.razonSocial, nombreFantasia: p.nombreFantasia, condicionIva: CONDICION_IVA[p.condicionIva], estado: ESTADO_PROVEEDOR[p.estado],
-      rubros: p.categorias.map((c) => c.nombre).join("; "), esFarmacia: siNo(p.esFarmacia), domicilio: p.domicilio, localidad: p.localidad, emailOC: p.emailOC, telefono: p.telefono,
+      rubros: p.categorias.map((c) => c.nombre).join("; "), critico: siNo(p.esCritico), anioAlta: p.anioAlta, esFarmacia: siNo(p.esFarmacia), domicilio: p.domicilio, localidad: p.localidad, emailOC: p.emailOC, telefono: p.telefono,
       condicionPago: p.condicionPago, contactoNombre: p.contactos[0]?.nombre ?? null, contactoCargo: p.contactos[0]?.cargo ?? null,
       contactoTelefono: p.contactos[0]?.telefono ?? null, contactoEmail: p.contactos[0]?.email ?? null, observaciones: p.observaciones,
     })),
+    Evaluaciones: provs.flatMap((p) => {
+      const porPeriodo = new Map<string, Fila>();
+      for (const e of p.evaluaciones) {
+        const crit = e.criterios as Record<string, number> | null;
+        if (!crit) continue; // evaluaciones con la escala anterior
+        const f = porPeriodo.get(e.periodo) ?? { proveedor: formatoCuit(p.cuit), periodo: e.periodo };
+        for (const [k, v] of Object.entries(crit)) f[`${e.tipo === "INICIAL" ? "i" : "d"}_${k}`] = v;
+        if (e.tipo === "INICIAL" && e.requiereVisita !== null) f.requiereVisita = siNo(e.requiereVisita);
+        f.comite = e.comite ?? (f.comite as string | null) ?? null;
+        f.observaciones = [f.observaciones, e.observaciones].filter(Boolean).join(" · ") || null;
+        porPeriodo.set(e.periodo, f);
+      }
+      return [...porPeriodo.values()];
+    }),
     Productos: prods.map((p) => ({
       codigo: p.codigo, descripcion: p.descripcion, unidad: p.unidadMedida, categoria: p.categoria.nombre, controlado: CONTROLADO[p.controlado],
       precio: p.ultimoPrecio ? Number(p.ultimoPrecio) : null, proveedor: p.proveedores[0] ? formatoCuit(p.proveedores[0].proveedor.cuit) : null,
@@ -280,7 +310,7 @@ async function datosActuales(): Promise<Record<string, Fila[]>> {
 
 export type ErrorCarga = { hoja: string; fila: number | null; mensaje: string };
 export type ResumenCarga = Record<string, { nuevos: number; actualizados: number }>;
-export type ResultadoCarga = { errores: ErrorCarga[]; resumen: ResumenCarga; aplicado: boolean; reemplazo: boolean; filas: number };
+export type ResultadoCarga = { errores: ErrorCarga[]; avisos?: ErrorCarga[]; resumen: ResumenCarga; aplicado: boolean; reemplazo: boolean; filas: number };
 
 type Celda = string | number | Date | boolean | null;
 type FilaLeida = { fila: number; v: Record<string, Celda> };
@@ -395,6 +425,13 @@ const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 // Importación
 // ---------------------------------------------------------------------------
 
+/** Fecha de una evaluación importada: el último día del semestre (o hoy, si el semestre está en curso). */
+function rangoFin(periodo: string): Date {
+  const y = Number(periodo.slice(0, 4));
+  const fin = new Date(`${y}-${periodo.endsWith("1") ? "06-30" : "12-31"}T12:00:00-03:00`);
+  return fin > new Date() ? new Date() : fin;
+}
+
 class Revertir extends Error {
   constructor(public resultado: ResultadoCarga) {
     super("revertir");
@@ -446,6 +483,7 @@ export async function importarPlanilla(archivo: Buffer, opciones: { aplicar: boo
 
 async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<number, string>, op: { reemplazar: boolean; usuario: { id: string; nombre: string; email: string } }): Promise<ResultadoCarga> {
   const errores: ErrorCarga[] = [];
+  const avisos: ErrorCarga[] = [];
   const resumen: ResumenCarga = {};
   let hoja = "";
   const err = (fila: number, mensaje: string) => {
@@ -716,6 +754,11 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       const estado = enumDe<EstadoProveedor>(ESTADO_PROVEEDOR, r.v.estado);
       if (estado === "error") err(r.fila, `Estado «${txt(r.v.estado)}» no válido: Potencial, Aprobado, Suspendido o Baja.`);
       const esFarmacia = bool(r.v.esFarmacia);
+      const esCritico = bool(r.v.critico);
+      if (esCritico === "error") err(r.fila, "«Proveedor crítico» tiene que ser Sí o No.");
+      const anioAlta = numero(r.v.anioAlta);
+      const anioMal = anioAlta === "error" || (typeof anioAlta === "number" && (!Number.isInteger(anioAlta) || anioAlta < 1900 || anioAlta > new Date().getFullYear()));
+      if (anioMal) err(r.fila, `«Proveedor desde (año)» no es un año válido: ${txt(r.v.anioAlta)}.`);
       if (esFarmacia === "error") err(r.fila, "«Es droguería o farmacia» tiene que ser Sí o No.");
       const rubros: string[] = [];
       for (const n of txt(r.v.rubros).split(/[;\n]/).map((x) => x.trim()).filter(Boolean)) {
@@ -725,11 +768,12 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       }
       const emails = (["emailOC", "contactoEmail"] as const).map((k) => txt(r.v[k]).toLowerCase());
       emails.forEach((e) => e && !emailOk(e) && err(r.fila, `El email «${e}» no es válido.`));
-      if (!cuitValido(cuit) || !razonSocial || rep(r, cuit, "El CUIT") || !iva || iva === "error" || estado === "error" || esFarmacia === "error" || emails.some((e) => e && !emailOk(e))) continue;
+      if (!cuitValido(cuit) || !razonSocial || rep(r, cuit, "El CUIT") || !iva || iva === "error" || estado === "error" || esFarmacia === "error" || esCritico === "error" || anioMal || emails.some((e) => e && !emailOk(e))) continue;
       const data = {
         cuit, razonSocial, nombreFantasia: txt(r.v.nombreFantasia) || undefined, condicionIva: iva, esFarmacia, domicilio: txt(r.v.domicilio) || undefined,
         localidad: txt(r.v.localidad) || undefined, emailOC: emails[0] || undefined, telefono: txt(r.v.telefono) || undefined, condicionPago: txt(r.v.condicionPago) || undefined,
         observaciones: txt(r.v.observaciones) || undefined, ...(estado ? { estado } : {}),
+        esCritico, anioAlta: typeof anioAlta === "number" ? anioAlta : undefined,
       };
       const id = proveedores.get(cuit);
       const p = id
@@ -744,6 +788,62 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
         else await tx.contactoProveedor.create({ data: { ...cdata, proveedorId: p.id } });
       }
       cuenta(!id);
+    }
+  }
+
+  // --- Evaluaciones (RI-12) -------------------------------------------------
+  hoja = "Evaluaciones";
+  if (datos[hoja].length) {
+    const porRazon = new Map<string, string | null>(); // razón social normalizada → id (null si hay dos iguales)
+    for (const p of await tx.proveedor.findMany({ select: { id: true, razonSocial: true } })) {
+      const k = norm(p.razonSocial);
+      porRazon.set(k, porRazon.has(k) ? null : p.id);
+    }
+    const rep = repetidos();
+    for (const r of datos[hoja]) {
+      const provTxt = obligatorio(r, "proveedor", "Proveedor");
+      const periodo = obligatorio(r, "periodo", "Período").toUpperCase().replace(/\s/g, "");
+      let proveedorId: string | null | undefined;
+      if (provTxt) {
+        const c = cuitDe(r.v.proveedor);
+        proveedorId = c.length === 11 ? proveedores.get(c) : porRazon.get(norm(provTxt));
+        if (proveedorId === null) err(r.fila, `Hay dos proveedores llamados «${provTxt}»: identificalo por CUIT.`);
+        else if (!proveedorId) err(r.fila, `El proveedor «${provTxt}» no está en la hoja Proveedores.`);
+      }
+      if (periodo && !periodoValido(periodo)) err(r.fila, `El período «${periodo}» no es válido: tiene que ser un semestre, por ejemplo 2026-S1.`);
+      const visita = bool(r.v.requiereVisita);
+      if (visita === "error") err(r.fila, "«Requiere visita» tiene que ser Sí o No.");
+      const bloques: { tipo: "INICIAL" | "DESEMPENO"; valores: Record<string, number | null>; total: number }[] = [];
+      let malo = false;
+      for (const [tipo, criterios, pre, nombre] of [["INICIAL", CRITERIOS_INICIAL, "i_", "inicial"], ["DESEMPENO", CRITERIOS_DESEMPENO, "d_", "de desempeño"]] as const) {
+        const cargados = criterios.filter((c) => r.v[pre + c.clave] !== null);
+        if (!cargados.length) continue;
+        const valores: Record<string, number | null> = {};
+        for (const c of criterios) {
+          const n = numero(r.v[pre + c.clave]);
+          valores[c.clave] = n === "error" ? NaN : n;
+        }
+        const { total, error, fueraDeRubrica } = sumar(criterios, valores, true);
+        if (!error && fueraDeRubrica.length) avisos.push({ hoja, fila: r.fila, mensaje: `Evaluación ${nombre}: puntajes mayores al máximo de la rúbrica RI-12: ${fueraDeRubrica.join(", ")}. Se cargan igual, tal como están.` });
+        if (error) {
+          err(r.fila, `Evaluación ${nombre}: ${error}${cargados.length < criterios.length ? " Completá todos los criterios o dejalos todos vacíos." : ""}`);
+          malo = true;
+        } else bloques.push({ tipo, valores, total });
+      }
+      if (!bloques.length && !malo) err(r.fila, "La fila no tiene puntajes: completá los criterios de la evaluación inicial, los de desempeño, o ambos.");
+      if (!proveedorId || !periodoValido(periodo) || visita === "error" || malo || !bloques.length || rep(r, `${proveedorId}|${periodo}`, "El proveedor y período")) continue;
+      for (const b of bloques) {
+        const data = {
+          criterios: b.valores as Prisma.InputJsonValue, total: b.total,
+          calificacion: b.tipo === "INICIAL" ? calificacionInicial(b.total) : calificacionDesempeno(b.total),
+          requiereVisita: b.tipo === "INICIAL" ? visita ?? null : null,
+          comite: txt(r.v.comite) || undefined, observaciones: txt(r.v.observaciones) || undefined,
+        };
+        const ex = await tx.evaluacionProveedor.findUnique({ where: { proveedorId_tipo_periodo: { proveedorId, tipo: b.tipo, periodo } } });
+        if (ex) await tx.evaluacionProveedor.update({ where: { id: ex.id }, data });
+        else await tx.evaluacionProveedor.create({ data: { ...data, proveedorId, tipo: b.tipo, periodo, fecha: rangoFin(periodo) } });
+        cuenta(!ex);
+      }
     }
   }
 
@@ -859,5 +959,5 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       detalle: { resumen, ejecutadoPor: `${op.usuario.nombre} <${op.usuario.email}>` },
     });
   }
-  return { errores, resumen, aplicado: true, reemplazo: op.reemplazar, filas };
+  return { errores, avisos, resumen, aplicado: true, reemplazo: op.reemplazar, filas };
 }
