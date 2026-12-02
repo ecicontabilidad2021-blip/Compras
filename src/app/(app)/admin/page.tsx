@@ -86,10 +86,13 @@ export default async function Admin() {
       <div className="space-y-4">
         <div className="card flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="h2">Carga de datos desde Excel</h2>
-            <p className="text-sm text-slate-600">Sedes, unidades, usuarios, áreas, centros de costo, categorías, proveedores, productos y stock inicial en una sola planilla. También sirve para borrar los datos de ejemplo.</p>
+            <h2 className="h2">Datos de la empresa</h2>
+            <p className="text-sm text-slate-600">Editá en pantalla la estructura de la empresa, o cargá todo junto desde una planilla Excel (también sirve para borrar los datos de ejemplo).</p>
           </div>
-          <Link href="/admin/importar" className="btn-primary">Cargar datos</Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/admin/estructura" className="btn-secondary">Editar sedes, unidades, áreas, centros y categorías</Link>
+            <Link href="/admin/importar" className="btn-primary">Cargar datos</Link>
+          </div>
         </div>
         <div className="card space-y-4">
           <h2 className="h2">Niveles de aprobación</h2>

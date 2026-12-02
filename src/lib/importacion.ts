@@ -6,7 +6,7 @@ import type { CondicionIva, Controlado, EstadoProveedor, EstadoUnidad, Prisma, R
 import { prisma } from "./db";
 import { auditar } from "./auditoria";
 import { mover } from "./stock";
-import { CONDICION_IVA, CONTROLADO, ESTADO_PROVEEDOR, ROL } from "./labels";
+import { CONDICION_IVA, CONTROLADO, ESTADO_PROVEEDOR, ESTADO_UNIDAD, ROL, TIPO_SEDE } from "./labels";
 import { isoDate } from "./format";
 
 type Tx = Prisma.TransactionClient;
@@ -15,8 +15,6 @@ type Tx = Prisma.TransactionClient;
 // Definición de las hojas
 // ---------------------------------------------------------------------------
 
-export const TIPO_SEDE: Record<TipoSede, string> = { CENTRAL: "Casa central", BASE: "Base" };
-export const ESTADO_UNIDAD: Record<EstadoUnidad, string> = { OPERATIVA: "Operativa", FUERA_DE_SERVICIO: "Fuera de servicio", EN_TALLER: "En taller" };
 const TIPO_UNIDAD_CORTO: Record<TipoUnidad, string> = { UTIM: "UTIM", UCM: "UCM", UMA: "UMA", CMD: "CMD" };
 const ROL_PLANILLA: Record<string, string> = Object.fromEntries(Object.entries(ROL).filter(([k]) => k !== "RESPONSABLE_CC"));
 const SI_NO = ["Sí", "No"];
