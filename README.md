@@ -132,6 +132,10 @@ En **Administración → Carga de datos desde Excel** (`/admin/importar`) se des
 - La planilla de carga tiene la hoja **Evaluaciones** para pasar las evaluaciones ya hechas. Los puntajes históricos mayores al máximo de la rúbrica se aceptan con un aviso; en pantalla se respeta la rúbrica.
 - Sedes, unidades, áreas, centros de costo y categorías se editan en **Administración → Datos de la empresa**.
 
+## Responsable de compras
+
+El rol **Responsable de compras** tiene además las competencias de los demás roles operativos en todas las sedes: solicitante, jefe de área, gerente de operaciones, Dirección, GAF, depósito/farmacia y tesorería (no las de Administrador). En el circuito de aprobación cuenta como uno más del grupo en los niveles de **Dirección o GAF**: cualquiera de ellos puede aprobar o rechazar. Nunca decide sus propias solicitudes ni la ratificación posterior de las compras críticas, que controla justamente lo que hizo Compras. Ver `src/lib/permisos.ts`.
+
 ## Circuito de la solicitud
 
 Borrador → En aprobación → Aprobada → En cotización → Adjudicada → OC emitida → Recibida parcial → Recibida → Cerrada, con desvíos a Observada (vuelve al solicitante), Rechazada y Cancelada. Una **Crítica** salta la aprobación previa (Compra crítica en curso), permite compra directa y genera una aprobación posterior que se ratifica u objeta sin frenar la compra.
