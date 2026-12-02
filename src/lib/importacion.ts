@@ -45,6 +45,9 @@ export const HOJAS: Hoja[] = [
       { key: "tipo", header: "Tipo", req: true, ancho: 10, lista: Object.values(TIPO_UNIDAD_CORTO), ayuda: "UTIM, UCM, UMA o CMD" },
       { key: "sede", header: "Sede", req: true, ancho: 26, ref: ref("Sedes"), ayuda: "Nombre de la hoja Sedes. Ej.: Base Godoy Cruz" },
       { key: "estado", header: "Estado", ancho: 18, lista: Object.values(ESTADO_UNIDAD), ayuda: "Vacío = Operativa" },
+      { key: "marca", header: "Marca", ancho: 16, ayuda: "Opcional. Ej.: Mercedes Benz" },
+      { key: "modelo", header: "Modelo", ancho: 24, ayuda: "Opcional. Ej.: Sprinter 415" },
+      { key: "anio", header: "Año", ancho: 8, ayuda: "Opcional. Ej.: 2020" },
     ],
   },
   {
@@ -261,7 +264,7 @@ async function datosActuales(): Promise<Record<string, Fila[]>> {
   const yaNivel = new Set<string>();
   return {
     Sedes: sedes.map((s) => ({ nombre: s.nombre, tipo: TIPO_SEDE[s.tipo], direccion: s.direccion, activa: siNo(s.activa) })),
-    Unidades: unidades.map((u) => ({ codigo: u.codigo, patente: u.dominio, tipo: u.tipo, sede: u.sede.nombre, estado: ESTADO_UNIDAD[u.estado] })),
+    Unidades: unidades.map((u) => ({ codigo: u.codigo, patente: u.dominio, tipo: u.tipo, sede: u.sede.nombre, estado: ESTADO_UNIDAD[u.estado], marca: u.marca, modelo: u.modelo, anio: u.anio })),
     Usuarios: usuarios.map((u) => ({ nombre: u.nombre, email: u.email, cargo: u.cargo, contrasena: null, activo: siNo(u.activo) })),
     Roles: usuarios.flatMap((u) => u.roles.filter((r) => r.rol !== "RESPONSABLE_CC").map((r) => ({ email: u.email, rol: ROL[r.rol], sede: r.sede?.nombre ?? null }))),
     Áreas: areas.map((a) => ({ nombre: a.nombre, jefe: a.jefe?.email ?? null })),
@@ -571,6 +574,9 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       if (tipo === "error") err(r.fila, `Tipo «${txt(r.v.tipo)}» no válido: UTIM, UCM, UMA o CMD.`);
       const estado = enumDe<EstadoUnidad>(ESTADO_UNIDAD, r.v.estado);
       if (estado === "error") err(r.fila, `Estado «${txt(r.v.estado)}» no válido.`);
+      const anio = numero(r.v.anio);
+      const anioMal = anio === "error" || (typeof anio === "number" && (!Number.isInteger(anio) || anio < 1950 || anio > new Date().getFullYear() + 1));
+      if (anioMal) err(r.fila, `El año «${txt(r.v.anio)}» no es válido.`);
       const sedeId = sedeDe(r, "sede", true);
       if (!codigo || !patente || rep(r, codigo, "El código") || repPat(r, patente, "La patente")) continue;
       const otra = porPatente.get(norm(patente));
@@ -578,8 +584,11 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
         err(r.fila, `La patente ${patente} ya está cargada en la unidad ${otra}.`);
         continue;
       }
-      if (!tipo || tipo === "error" || estado === "error" || !sedeId) continue;
-      const data = { codigo, dominio: patente, tipo, sedeId, estado: estado ?? undefined };
+      if (!tipo || tipo === "error" || estado === "error" || !sedeId || anioMal) continue;
+      const data = {
+        codigo, dominio: patente, tipo, sedeId, estado: estado ?? undefined,
+        marca: txt(r.v.marca) || undefined, modelo: txt(r.v.modelo) || undefined, anio: typeof anio === "number" ? anio : undefined,
+      };
       const ex = porCodigo.get(norm(codigo));
       if (ex) await tx.unidadMovil.update({ where: { id: ex.id }, data });
       else await tx.unidadMovil.create({ data });

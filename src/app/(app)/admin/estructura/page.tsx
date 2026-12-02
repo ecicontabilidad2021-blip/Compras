@@ -47,13 +47,16 @@ export default async function Estructura() {
     </ActionForm>
   );
   const FUnidad = ({ x }: { x?: (typeof unidades)[number] }) => (
-    <ActionForm action={unidadAction} mostrarOk className="grid items-center gap-2 sm:grid-cols-[1fr_1fr_1fr_2fr_1.5fr_auto]">
+    <ActionForm action={unidadAction} mostrarOk className="grid items-center gap-2 sm:grid-cols-[1fr_1fr_0.8fr_1.6fr_1.3fr_1.3fr_1.6fr_0.8fr_auto]">
       {x && <input type="hidden" name="id" value={x.id} />}
       <input name="codigo" defaultValue={x?.codigo} placeholder="Código (UTIM 03)" className="input" required />
       <input name="dominio" defaultValue={x?.dominio} placeholder="Patente" className="input" required />
       <select name="tipo" defaultValue={x?.tipo ?? "UTIM"} className="input">{TIPOS_UNIDAD.map((t) => <option key={t}>{t}</option>)}</select>
       <select name="sedeId" defaultValue={x?.sedeId ?? ""} className="input" required><option value="">Sede…</option><OpSedes /></select>
       <select name="estado" defaultValue={x?.estado ?? "OPERATIVA"} className="input">{Object.entries(ESTADO_UNIDAD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+      <input name="marca" defaultValue={x?.marca ?? ""} placeholder="Marca" className="input" />
+      <input name="modelo" defaultValue={x?.modelo ?? ""} placeholder="Modelo" className="input" />
+      <input name="anio" type="number" defaultValue={x?.anio ?? ""} placeholder="Año" className="input" />
       <Submit className="btn-secondary text-xs">{x ? "Guardar" : "Agregar"}</Submit>
     </ActionForm>
   );
