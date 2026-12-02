@@ -6,7 +6,7 @@ import { enviarEmail, notificar, usuariosConRol } from "./notificaciones";
 import { numeroOC } from "./secuencia";
 import { getParametro, getParametroNum, tipoCambioVigente } from "./parametros";
 import { ErrorNegocio, armarCircuito } from "./solicitudes";
-import { tieneRol, type UsuarioSesion } from "./permisos";
+import { rolesQueDeciden, tieneRol, type UsuarioSesion } from "./permisos";
 import { fecha, money, qty } from "./format";
 
 type Tx = Prisma.TransactionClient;
@@ -183,7 +183,7 @@ export async function adjudicar(u: UsuarioSesion, cotizacionId: string, justific
       const min = Math.min(...primeros.map((a) => a.nivel));
       const ids: string[] = [];
       for (const a of primeros.filter((a) => a.nivel === min)) {
-        ids.push(...(a.aprobadorId ? [a.aprobadorId] : await usuariosConRol(tx, a.roles)));
+        ids.push(...(a.aprobadorId ? [a.aprobadorId] : await usuariosConRol(tx, rolesQueDeciden(a.roles))));
       }
       await notificar(tx, ids.filter((id) => id !== s.solicitanteId), `${s.numero} requiere reaprobación`, `La adjudicación (${money(totalAdj)}) supera el monto aprobado.`, `/solicitudes/${s.id}`);
       return { reaprobacion: true };

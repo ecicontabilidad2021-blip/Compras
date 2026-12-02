@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireUsuario, tieneRol } from "@/lib/auth";
+import { requireUsuario, tieneRol, rolesQueDeciden } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { puedeVerSolicitud } from "@/lib/consultas";
 import { nivelEnCurso, puedeDecidir, ESTADOS_CANCELABLES } from "@/lib/solicitudes";
@@ -330,7 +330,7 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
                                 <Badge color={a.decision === "APROBADA" ? "bg-emerald-100 text-emerald-800" : a.decision === "RECHAZADA" ? "bg-red-100 text-red-800" : a.decision === "OBSERVADA" ? "bg-orange-100 text-orange-800" : "bg-slate-100 text-slate-600"}>{DECISION[a.decision]}</Badge>
                               </div>
                               <div className="text-xs text-slate-500">
-                                {a.aprobador ? a.aprobador.nombre : a.roles.map((x) => ROL[x]).join(" o ")}
+                                {a.aprobador ? a.aprobador.nombre : rolesQueDeciden(a.roles, a.esPosterior).map((x) => ROL[x]).join(" o ")}
                                 {a.decididaEl && ` · ${fechaHora(a.decididaEl)}`}
                               </div>
                               {a.comentario && <div className="mt-1 text-xs italic">“{a.comentario}”</div>}

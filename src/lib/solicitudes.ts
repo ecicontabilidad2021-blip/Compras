@@ -6,7 +6,7 @@ import { notificar, usuariosConRol } from "./notificaciones";
 import { numeroSolicitud } from "./secuencia";
 import { tipoCambioVigente } from "./parametros";
 import type { UsuarioSesion } from "./permisos";
-import { tieneRol } from "./permisos";
+import { rolesQueDeciden, tieneRol } from "./permisos";
 
 type Tx = Prisma.TransactionClient;
 
@@ -170,16 +170,17 @@ export async function armarCircuito(tx: Tx, solicitudId: string, monto: number, 
 }
 
 /** Usuarios que pueden decidir una aprobación (nunca el solicitante). */
-export async function aprobadoresDe(tx: Tx | typeof prisma, a: { aprobadorId: string | null; roles: Rol[] }, solicitanteId: string) {
+export async function aprobadoresDe(tx: Tx | typeof prisma, a: { aprobadorId: string | null; roles: Rol[]; esPosterior?: boolean }, solicitanteId: string) {
   if (a.aprobadorId) return [a.aprobadorId];
-  const ids = await usuariosConRol(tx, a.roles);
+  const ids = await usuariosConRol(tx, rolesQueDeciden(a.roles, a.esPosterior));
   return ids.filter((id) => id !== solicitanteId);
 }
 
-export function puedeDecidir(u: UsuarioSesion, a: { aprobadorId: string | null; roles: Rol[]; decision: Decision }, solicitanteId: string) {
+export function puedeDecidir(u: UsuarioSesion, a: { aprobadorId: string | null; roles: Rol[]; decision: Decision; esPosterior?: boolean }, solicitanteId: string) {
   if (a.decision !== "PENDIENTE" || u.id === solicitanteId) return false;
   if (a.aprobadorId) return a.aprobadorId === u.id;
-  return u.roles.some((r) => a.roles.includes(r.rol));
+  const roles = rolesQueDeciden(a.roles, a.esPosterior);
+  return u.roles.some((r) => roles.includes(r.rol));
 }
 
 /** Aprobaciones pendientes del nivel en curso (el menor nivel pendiente de la ronda). */
