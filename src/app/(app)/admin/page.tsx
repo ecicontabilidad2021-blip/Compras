@@ -10,6 +10,7 @@ import { emailPruebaAction, procesarEmailsAction } from "@/app/actions/notificac
 import { smtpConfigurado } from "@/lib/notificaciones";
 import { fechaHora } from "@/lib/format";
 import type { Rol } from "@prisma/client";
+import Link from "next/link";
 
 const ROLES = (Object.keys(ROL) as Rol[]).filter((r) => r !== "RESPONSABLE_CC"); // se asigna por centro de costo, no como rol
 const APROBADORES: Rol[] = ["JEFE_AREA", "RESPONSABLE_CC", "GERENTE_OPERACIONES", "DIRECCION", "GERENTE_AF"];
@@ -83,6 +84,16 @@ export default async function Admin() {
     <>
       <PageHeader title="Administración" />
       <div className="space-y-4">
+        <div className="card flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="h2">Datos de la empresa</h2>
+            <p className="text-sm text-slate-600">Editá en pantalla la estructura de la empresa, o cargá todo junto desde una planilla Excel (también sirve para borrar los datos de ejemplo).</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/admin/estructura" className="btn-secondary">Editar sedes, unidades, áreas, centros y categorías</Link>
+            <Link href="/admin/importar" className="btn-primary">Cargar datos</Link>
+          </div>
+        </div>
         <div className="card space-y-4">
           <h2 className="h2">Niveles de aprobación</h2>
           <p className="text-sm text-slate-600">Una regla aplica cuando el monto estimado sin IVA es mayor a “Más de” y menor o igual a “Hasta”. Con “Más de” en 0 aplica siempre. El jefe de área se toma del área de la solicitud; si el jefe es el propio solicitante, aprueba el gerente de operaciones.</p>

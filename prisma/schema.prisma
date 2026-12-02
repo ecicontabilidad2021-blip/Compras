@@ -79,6 +79,18 @@ enum EstadoProveedor {
   BAJA
 }
 
+enum TipoEvaluacion {
+  INICIAL   // evaluación de alta (RI-12, 12 criterios, puntaje P)
+  DESEMPENO // evaluación semestral de desempeño (RI-12, 4 criterios de 0 a 2)
+}
+
+enum Calificacion {
+  EXCELENTE
+  APTO
+  APTO_SEGUIMIENTO
+  NO_APTO
+}
+
 enum Prioridad {
   NORMAL
   URGENTE
@@ -357,6 +369,8 @@ model Proveedor {
   telefono         String?
   estado           EstadoProveedor       @default(POTENCIAL)
   esFarmacia       Boolean               @default(false)
+  esCritico        Boolean               @default(false) // proveedor crítico para la operación (lo define el comité)
+  anioAlta         Int?                  // año desde el que es proveedor (antigüedad del RI-12)
   condicionPago    String?               // ej. "30 días fecha factura"
   observaciones    String?
   categorias       Categoria[]           @relation("ProveedorCategorias")
@@ -392,20 +406,28 @@ model DocumentoProveedor {
   createdAt   DateTime  @default(now())
 }
 
-/// Evaluación anual del comité (RI-12). Puntajes de 1 a 5.
+/// Evaluación del comité según el RI-12: inicial (al dar de alta) o de desempeño (semestral).
 model EvaluacionProveedor {
-  id            String    @id @default(cuid())
-  proveedorId   String
-  proveedor     Proveedor @relation(fields: [proveedorId], references: [id], onDelete: Cascade)
-  fecha         DateTime  @default(now())
-  periodo       String    // ej. "2026"
-  plazos        Int
-  calidad       Int
-  precio        Int
-  puntaje       Decimal   @db.Decimal(3, 2)
-  resultado     EstadoProveedor
-  comite        String?
-  observaciones String?
+  id             String          @id @default(cuid())
+  proveedorId    String
+  proveedor      Proveedor       @relation(fields: [proveedorId], references: [id], onDelete: Cascade)
+  fecha          DateTime        @default(now())
+  periodo        String          // semestre, ej. "2026-S1"
+  tipo           TipoEvaluacion  @default(DESEMPENO)
+  criterios      Json?           // puntaje por criterio: { calidad: 2, precio: 1, ... }
+  total          Int?            // puntaje "P" (inicial) o total de desempeño
+  calificacion   Calificacion?
+  requiereVisita Boolean?
+  resultado      EstadoProveedor? // estado en el registro que decidió el comité
+  comite         String?
+  observaciones  String?
+  // Escala anterior (1 a 5), sólo en evaluaciones viejas
+  plazos         Int?
+  calidad        Int?
+  precio         Int?
+  puntaje        Decimal?        @db.Decimal(3, 2)
+
+  @@unique([proveedorId, tipo, periodo])
 }
 
 // ---------------------------------------------------------------------------

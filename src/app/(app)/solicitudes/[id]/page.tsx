@@ -10,6 +10,7 @@ import { DECISION, ESTADO_COTIZACION, ESTADO_OC, ESTADO_POSTERIOR, ESTADO_PROVEE
 import { fecha, fechaHora, money, qty } from "@/lib/format";
 import { EstadoBadge, PrioridadBadge, PageHeader, Field, Alerta, Badge } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
+import { CALIFICACION } from "@/lib/evaluacion";
 import { Adjuntos, Comentarios, Historial } from "@/components/Documento";
 import { enviarAction, decidirAction, cancelarAction } from "@/app/actions/solicitudes";
 import {
@@ -26,7 +27,7 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
       sede: true, unidad: true, area: { include: { jefe: true } }, centroCosto: true, solicitante: true,
       items: { include: { producto: { include: { categoria: true } } } },
       aprobaciones: { include: { aprobador: true }, orderBy: [{ esPosterior: "asc" }, { ronda: "asc" }, { nivel: "asc" }] },
-      cotizaciones: { include: { proveedor: { include: { evaluaciones: { orderBy: { fecha: "desc" }, take: 1 } } }, items: true }, orderBy: { pedidaEl: "asc" } },
+      cotizaciones: { include: { proveedor: { include: { evaluaciones: { where: { tipo: "DESEMPENO" }, orderBy: { periodo: "desc" }, take: 1 } } }, items: true }, orderBy: { pedidaEl: "asc" } },
       ordenes: { include: { proveedor: true }, orderBy: { emitidaEl: "asc" } },
     },
   });
@@ -189,7 +190,7 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
                         <td>Calificación del proveedor</td>
                         {vivas.map((c) => {
                           const ev = c.proveedor.evaluaciones[0];
-                          return <td key={c.id} className="text-right">{ev ? `${Number(ev.puntaje).toFixed(1)} / 5` : "Sin evaluar"}<div className="text-xs text-slate-500">{ESTADO_PROVEEDOR[c.proveedor.estado]}</div></td>;
+                          return <td key={c.id} className="text-right">{ev?.calificacion ? `${CALIFICACION[ev.calificacion]} (${ev.periodo})` : "Sin evaluar"}{c.proveedor.esCritico && <div className="text-xs font-semibold text-red-700">Proveedor crítico</div>}<div className="text-xs text-slate-500">{ESTADO_PROVEEDOR[c.proveedor.estado]}</div></td>;
                         })}
                       </tr>
                       {esCompras && s.estado === "EN_COTIZACION" && (

@@ -8,6 +8,7 @@ import { auditar } from "@/lib/auditoria";
 import { ErrorNegocio } from "@/lib/solicitudes";
 import { cuitValido, parseDate } from "@/lib/format";
 import type { CondicionIva, EstadoProveedor } from "@prisma/client";
+import { CALIFICACION, CRITERIOS_DESEMPENO, CRITERIOS_INICIAL, calificacionDesempeno, calificacionInicial, periodoValido, sumar } from "@/lib/evaluacion";
 
 function exige(u: UsuarioSesion) {
   if (!tieneRol(u, "COMPRAS", "ADMIN", "GERENTE_AF")) throw new ErrorNegocio("Sin permiso para editar proveedores.");
@@ -21,11 +22,14 @@ export async function guardarProveedorAction(_: Resultado, f: FormData): Promise
     const cuit = str(f, "cuit").replace(/\D/g, "");
     if (!cuitValido(cuit)) throw new ErrorNegocio("El CUIT no es válido (revisá el dígito verificador).");
     if (!str(f, "razonSocial")) throw new ErrorNegocio("La razón social es obligatoria.");
+    const anio = num(f, "anioAlta");
+    if (anio !== null && (!Number.isInteger(anio) || anio < 1900 || anio > new Date().getFullYear())) throw new ErrorNegocio("El año de alta no es válido.");
     const data = {
       razonSocial: str(f, "razonSocial"), nombreFantasia: str(f, "nombreFantasia") || null, cuit,
       condicionIva: str(f, "condicionIva") as CondicionIva, domicilio: str(f, "domicilio") || null, localidad: str(f, "localidad") || null,
       emailOC: str(f, "emailOC") || null, telefono: str(f, "telefono") || null, condicionPago: str(f, "condicionPago") || null,
       esFarmacia: f.get("esFarmacia") === "on", observaciones: str(f, "observaciones") || null,
+      esCritico: f.get("esCritico") === "on", anioAlta: num(f, "anioAlta"),
       categorias: { set: f.getAll("categoriaId").map((c) => ({ id: String(c) })) },
     };
     const estado = str(f, "estado") as EstadoProveedor;
@@ -81,18 +85,35 @@ export async function evaluacionAction(_: Resultado, f: FormData): Promise<Resul
   const proveedorId = str(f, "proveedorId");
   const r = await ejecutar(async () => {
     exige(u);
-    const [pl, ca, pr] = ["plazos", "calidad", "precio"].map((k) => num(f, k) ?? 0);
-    if ([pl, ca, pr].some((x) => x < 1 || x > 5)) throw new ErrorNegocio("Los puntajes van de 1 a 5.");
-    const resultado = str(f, "resultado") as EstadoProveedor;
+    const tipo = str(f, "tipo") === "INICIAL" ? "INICIAL" : "DESEMPENO";
+    const periodo = str(f, "periodo").toUpperCase();
+    if (!periodoValido(periodo)) throw new ErrorNegocio("El período tiene que ser un semestre, por ejemplo 2026-S1.");
+    const criterios = tipo === "INICIAL" ? CRITERIOS_INICIAL : CRITERIOS_DESEMPENO;
+    const valores = Object.fromEntries(criterios.map((c) => [c.clave, num(f, `c_${c.clave}`)]));
+    const { total, error } = sumar(criterios, valores);
+    if (error) throw new ErrorNegocio(error);
+    const calificacion = tipo === "INICIAL" ? calificacionInicial(total) : calificacionDesempeno(total);
+    const resultado = (str(f, "resultado") || null) as EstadoProveedor | null;
     const antes = await prisma.proveedor.findUniqueOrThrow({ where: { id: proveedorId } });
+    const data = {
+      fecha: new Date(), criterios: valores, total, calificacion, resultado,
+      requiereVisita: tipo === "INICIAL" ? f.get("requiereVisita") === "on" : null,
+      comite: str(f, "comite") || null, observaciones: str(f, "observaciones") || null,
+    };
     await prisma.$transaction([
-      prisma.evaluacionProveedor.create({
-        data: { proveedorId, periodo: str(f, "periodo"), plazos: pl, calidad: ca, precio: pr, puntaje: Math.round(((pl + ca + pr) / 3) * 100) / 100, resultado, comite: str(f, "comite") || null, observaciones: str(f, "observaciones") || null },
+      prisma.evaluacionProveedor.upsert({
+        where: { proveedorId_tipo_periodo: { proveedorId, tipo, periodo } },
+        update: data, create: { ...data, proveedorId, tipo, periodo },
       }),
-      prisma.proveedor.update({ where: { id: proveedorId }, data: { estado: resultado } }),
+      ...(resultado ? [prisma.proveedor.update({ where: { id: proveedorId }, data: { estado: resultado } })] : []),
     ]);
-    await auditar(prisma, { entidad: "Proveedor", entidadId: proveedorId, usuarioId: u.id, accion: `Evaluación ${str(f, "periodo")} del comité (RI-12)`, estadoAnterior: antes.estado, estadoNuevo: resultado });
+    await auditar(prisma, {
+      entidad: "Proveedor", entidadId: proveedorId, usuarioId: u.id,
+      accion: `Evaluación ${tipo === "INICIAL" ? "inicial" : "de desempeño"} ${periodo} (RI-12): ${total} puntos, ${CALIFICACION[calificacion]}`,
+      estadoAnterior: antes.estado, estadoNuevo: resultado ?? antes.estado, detalle: valores,
+    });
   }, "Evaluación registrada.");
   revalidatePath(`/proveedores/${proveedorId}`);
+  revalidatePath("/proveedores/evaluaciones");
   return r;
 }

@@ -5,10 +5,10 @@ import { CONDICION_IVA, ESTADO_PROVEEDOR } from "@/lib/labels";
 type P = {
   id?: string; razonSocial?: string; nombreFantasia?: string | null; cuit?: string; condicionIva?: string; domicilio?: string | null;
   localidad?: string | null; emailOC?: string | null; telefono?: string | null; condicionPago?: string | null; esFarmacia?: boolean;
-  estado?: string; observaciones?: string | null; categorias?: { id: string }[];
+  estado?: string; observaciones?: string | null; categorias?: { id: string }[]; esCritico?: boolean; anioAlta?: number | null;
 };
 
-export function ProveedorForm({ p = {}, categorias }: { p?: P; categorias: { id: string; nombre: string }[] }) {
+export function ProveedorForm({ p = {}, categorias }: { p?: P; categorias: { id: string; nombre: string; esCritica?: boolean }[] }) {
   const sel = new Set((p.categorias ?? []).map((c) => c.id));
   return (
     <ActionForm action={guardarProveedorAction} className="card space-y-4">
@@ -28,7 +28,9 @@ export function ProveedorForm({ p = {}, categorias }: { p?: P; categorias: { id:
         <div><label className="label">Teléfono</label><input name="telefono" defaultValue={p.telefono ?? ""} className="input" /></div>
         <div><label className="label">Email para OC y cotizaciones</label><input name="emailOC" type="email" defaultValue={p.emailOC ?? ""} className="input" /></div>
         <div><label className="label">Condición de pago habitual</label><input name="condicionPago" defaultValue={p.condicionPago ?? ""} className="input" /></div>
+        <div><label className="label">Proveedor desde (año)</label><input name="anioAlta" type="number" min="1900" max="2100" defaultValue={p.anioAlta ?? ""} className="input" placeholder="Ej.: 2015" /></div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="esFarmacia" defaultChecked={p.esFarmacia} /> Es farmacia (puede vender psicofármacos)</label>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="esCritico" defaultChecked={p.esCritico ?? false} className="mt-1" /><span><b>Proveedor crítico</b> para la operación (lo define el comité).{categorias.some((c) => c.esCritica && sel.has(c.id)) && <span className="block text-xs text-slate-500">Sugerido: provee {categorias.filter((c) => c.esCritica && sel.has(c.id)).map((c) => c.nombre).join(", ")}, categoría crítica.</span>}</span></label>
       </div>
       <div>
         <span className="label">Categorías que provee</span>

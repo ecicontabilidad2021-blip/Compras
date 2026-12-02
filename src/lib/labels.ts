@@ -148,3 +148,7 @@ export const COLOR_CONTROL: Record<string, string> = { OK: "bg-emerald-100 text-
 export const TIPO_DIFERENCIA: Record<string, string> = {
   PRECIO: "Precio", CANTIDAD: "Cantidad", NO_RECIBIDO: "No recibido", CUIT: "CUIT", TIPO_COMPROBANTE: "Tipo de comprobante", TOTAL: "Total",
 };
+
+export const TIPO_SEDE: Record<string, string> = { CENTRAL: "Casa central", BASE: "Base" };
+
+export const ESTADO_UNIDAD: Record<string, string> = { OPERATIVA: "Operativa", FUERA_DE_SERVICIO: "Fuera de servicio", EN_TALLER: "En taller" };

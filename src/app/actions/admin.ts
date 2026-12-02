@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
-import type { Controlado, Rol } from "@prisma/client";
+import type { Controlado, EstadoUnidad, Rol, TipoSede, TipoUnidad } from "@prisma/client";
 import { requireUsuario, tieneRol, type UsuarioSesion } from "@/lib/auth";
 import { ejecutar, str, num, type Resultado } from "@/lib/actions";
 import { prisma } from "@/lib/db";
@@ -123,4 +123,69 @@ export async function responsablesCCAction(_: Resultado, f: FormData): Promise<R
   }, "Responsables guardados. Rigen para las solicitudes que se envíen desde ahora.");
   revalidatePath("/admin");
   return r;
+}
+
+// ---------------------------------------------------------------------------
+// Estructura: sedes, unidades, áreas, centros de costo y categorías
+// ---------------------------------------------------------------------------
+
+const si = (f: FormData, k: string) => f.get(k) === "on";
+
+async function guardarEstructura(f: FormData, entidad: string, fn: (u: UsuarioSesion, id: string) => Promise<string>, ok: string): Promise<Resultado> {
+  const u = await requireUsuario();
+  const r = await ejecutar(async () => {
+    exigeAdmin(u);
+    const id = str(f, "id");
+    const nuevoId = await fn(u, id);
+    await auditar(prisma, { entidad, entidadId: nuevoId, usuarioId: u.id, accion: id ? `Editó ${entidad.toLowerCase()}` : `Creó ${entidad.toLowerCase()}` });
+  }, ok);
+  revalidatePath("/admin/estructura");
+  return r;
+}
+
+export async function sedeAction(_: Resultado, f: FormData): Promise<Resultado> {
+  return guardarEstructura(f, "Sede", async (_u, id) => {
+    const data = { nombre: str(f, "nombre"), tipo: (str(f, "tipo") || "BASE") as TipoSede, direccion: str(f, "direccion") || null, activa: si(f, "activa") };
+    if (!data.nombre) throw new ErrorNegocio("El nombre es obligatorio.");
+    return (id ? await prisma.sede.update({ where: { id }, data }) : await prisma.sede.create({ data })).id;
+  }, "Sede guardada.");
+}
+
+export async function unidadAction(_: Resultado, f: FormData): Promise<Resultado> {
+  return guardarEstructura(f, "UnidadMovil", async (_u, id) => {
+    const data = {
+      codigo: str(f, "codigo").toUpperCase(), dominio: str(f, "dominio").toUpperCase().replace(/[\s-]/g, ""), tipo: str(f, "tipo") as TipoUnidad,
+      sedeId: str(f, "sedeId"), estado: (str(f, "estado") || "OPERATIVA") as EstadoUnidad,
+    };
+    if (!data.codigo || !data.dominio || !data.tipo || !data.sedeId) throw new ErrorNegocio("Código, patente, tipo y sede son obligatorios.");
+    return (id ? await prisma.unidadMovil.update({ where: { id }, data }) : await prisma.unidadMovil.create({ data })).id;
+  }, "Unidad guardada.");
+}
+
+export async function areaAction(_: Resultado, f: FormData): Promise<Resultado> {
+  return guardarEstructura(f, "Area", async (_u, id) => {
+    const data = { nombre: str(f, "nombre"), jefeId: str(f, "jefeId") || null };
+    if (!data.nombre) throw new ErrorNegocio("El nombre es obligatorio.");
+    return (id ? await prisma.area.update({ where: { id }, data }) : await prisma.area.create({ data })).id;
+  }, "Área guardada. El jefe rige para las solicitudes que se envíen desde ahora.");
+}
+
+export async function centroCostoAction(_: Resultado, f: FormData): Promise<Resultado> {
+  return guardarEstructura(f, "CentroCosto", async (_u, id) => {
+    const data = {
+      codigo: str(f, "codigo").toUpperCase(), nombre: str(f, "nombre"), areaId: str(f, "areaId"), sedeId: str(f, "sedeId") || null,
+      responsableId: str(f, "responsableId") || null, activo: si(f, "activo"),
+    };
+    if (!data.codigo || !data.nombre || !data.areaId) throw new ErrorNegocio("Código, nombre y área son obligatorios.");
+    return (id ? await prisma.centroCosto.update({ where: { id }, data }) : await prisma.centroCosto.create({ data })).id;
+  }, "Centro de costo guardado.");
+}
+
+export async function categoriaAction(_: Resultado, f: FormData): Promise<Resultado> {
+  return guardarEstructura(f, "Categoria", async (_u, id) => {
+    const data = { nombre: str(f, "nombre"), padreId: str(f, "padreId") || null, esCritica: si(f, "esCritica"), exigeLote: si(f, "exigeLote"), esServicio: si(f, "esServicio") };
+    if (!data.nombre) throw new ErrorNegocio("El nombre es obligatorio.");
+    if (id && data.padreId === id) throw new ErrorNegocio("Una categoría no puede ser padre de sí misma.");
+    return (id ? await prisma.categoria.update({ where: { id }, data }) : await prisma.categoria.create({ data })).id;
+  }, "Categoría guardada.");
 }

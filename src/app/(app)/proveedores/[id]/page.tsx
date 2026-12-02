@@ -8,8 +8,10 @@ import { PageHeader, Badge, Alerta } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 import { ProveedorForm } from "@/components/ProveedorForm";
 import { Historial } from "@/components/Documento";
-import { contactoAction, documentoAction, evaluacionAction } from "@/app/actions/proveedores";
-import { desempenoProveedor, criticasSinRespaldo, MESES_EVALUACION } from "@/lib/pes03";
+import { contactoAction, documentoAction } from "@/app/actions/proveedores";
+import { desempenoProveedor, desempenoPeriodo, criticasSinRespaldo } from "@/lib/pes03";
+import { EvaluacionForm } from "@/components/EvaluacionForm";
+import { CALIFICACION, COLOR_CALIFICACION, CRITERIOS_DESEMPENO, CRITERIOS_INICIAL, antiguedadPuntos, periodoAnterior, periodoDe, ultimoPeriodoCerrado } from "@/lib/evaluacion";
 
 export default async function ProveedorDetalle({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -17,7 +19,7 @@ export default async function ProveedorDetalle({ params }: { params: Promise<{ i
   const p = await prisma.proveedor.findUnique({
     where: { id },
     include: {
-      categorias: true, contactos: true, documentos: { orderBy: { venceEl: "asc" } }, evaluaciones: { orderBy: { fecha: "desc" } },
+      categorias: true, contactos: true, documentos: { orderBy: { venceEl: "asc" } }, evaluaciones: { orderBy: [{ periodo: "desc" }, { tipo: "asc" }] },
       ordenes: { orderBy: { emitidaEl: "desc" } },
     },
   });
@@ -27,16 +29,28 @@ export default async function ProveedorDetalle({ params }: { params: Promise<{ i
 
   // Desempeño de los últimos 12 meses (RI-12 "Validación de compras") y controles del PES-03.
   const d = await desempenoProveedor(p.id);
-  const ultimaEval = p.evaluaciones[0]?.fecha ?? null;
-  const evalVencida = (p.estado === "APROBADO" || d.ocs > 0) && p.estado !== "BAJA" && (!ultimaEval || ultimaEval.getTime() < Date.now() - MESES_EVALUACION * 30 * 86_400_000);
+  const cerrado = ultimoPeriodoCerrado();
+  const actual = periodoDe(new Date());
+  const desempenos = p.evaluaciones.filter((e) => e.tipo === "DESEMPENO");
+  const inicial = p.evaluaciones.find((e) => e.tipo === "INICIAL");
+  const tieneCerrado = desempenos.some((e) => e.periodo === cerrado);
+  const dCerrado = await desempenoPeriodo(p.id, cerrado);
+  const evalVencida = !tieneCerrado && p.estado !== "BAJA" && (p.estado === "APROBADO" || dCerrado.ocs > 0);
+  const periodoEval = tieneCerrado ? actual : cerrado;
+  const dEval = periodoEval === cerrado ? dCerrado : await desempenoPeriodo(p.id, periodoEval);
+  const periodos = [actual]; // el semestre en curso y los 5 anteriores
+  while (periodos.length < 6) periodos.push(periodoAnterior(periodos[periodos.length - 1]));
+  const sugeridosInicial: Record<string, number | undefined> = { ...((inicial?.criterios as Record<string, number> | null) ?? {}) };
+  if (sugeridosInicial.antiguedad === undefined && p.anioAlta) sugeridosInicial.antiguedad = antiguedadPuntos(p.anioAlta);
+  const detalleCriterios = (tipo: string, v: Record<string, number>) => (tipo === "INICIAL" ? CRITERIOS_INICIAL : CRITERIOS_DESEMPENO).filter((c) => v[c.clave] !== undefined).map((c) => `${c.nombre} ${v[c.clave]}`).join(" · ");
   const sinRespaldo = (await criticasSinRespaldo()).filter((c) => p.categorias.some((x) => x.id === c.id));
   const pct = (n: number | null, dec = 0) => (n === null ? "—" : `${n.toFixed(dec)} %`);
 
   return (
     <>
       <PageHeader
-        title={<span className="flex flex-wrap items-center gap-2">{p.razonSocial} <Badge color={p.estado === "APROBADO" ? "bg-emerald-100 text-emerald-800" : p.estado === "SUSPENDIDO" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}>{ESTADO_PROVEEDOR[p.estado]}</Badge></span>}
-        subtitle={`CUIT ${cuitFmt(p.cuit)}`}
+        title={<span className="flex flex-wrap items-center gap-2">{p.razonSocial} {p.esCritico && <Badge color="bg-red-600 text-white">Crítico</Badge>} <Badge color={p.estado === "APROBADO" ? "bg-emerald-100 text-emerald-800" : p.estado === "SUSPENDIDO" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}>{ESTADO_PROVEEDOR[p.estado]}</Badge></span>}
+        subtitle={`CUIT ${cuitFmt(p.cuit)}${p.anioAlta ? ` · proveedor desde ${p.anioAlta}` : ""}`}
       />
       <div className="space-y-4">
         {sinRespaldo.map((c) => (
@@ -45,7 +59,7 @@ export default async function ProveedorDetalle({ params }: { params: Promise<{ i
             {p.categorias.find((x) => x.id === c.id)?.esServicio ? "El PES-03 (6.5.2.1) pide duplicar la contratación de los servicios críticos." : "Conviene tener un segundo proveedor aprobado de respaldo."}
           </Alerta>
         ))}
-        {evalVencida && <Alerta tipo="warn">{ultimaEval ? `La última evaluación del comité es del ${fecha(ultimaEval)}.` : "Nunca fue evaluado por el comité."} El PES-03 (6.2.1.2) pide evaluarlo una vez por año. Abajo están los datos de desempeño para hacerlo.</Alerta>}
+        {evalVencida && <Alerta tipo="warn">Falta la evaluación de desempeño del semestre {cerrado}{desempenos[0] ? ` (la última es de ${desempenos[0].periodo})` : " (nunca fue evaluado)"}. Abajo, en «Evaluaciones del comité», están los datos del semestre para hacerla.</Alerta>}
         <div>
           <h2 className="mb-2 text-sm font-semibold text-slate-600">Desempeño de los últimos 12 meses</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -95,27 +109,66 @@ export default async function ProveedorDetalle({ params }: { params: Promise<{ i
               )}
             </div>
 
-            <div className="card overflow-x-auto">
-              <h2 className="h2">Evaluaciones del comité (RI-12)</h2>
-              <table className="tbl mb-3">
-                <thead><tr><th>Período</th><th>Plazos</th><th>Calidad</th><th>Precio</th><th>Puntaje</th><th>Resultado</th><th>Comité</th></tr></thead>
-                <tbody>
-                  {p.evaluaciones.map((e) => (
-                    <tr key={e.id}><td>{e.periodo}<div className="text-xs text-slate-500">{fecha(e.fecha)}</div></td><td>{e.plazos}</td><td>{e.calidad}</td><td>{e.precio}</td><td className="font-semibold">{Number(e.puntaje).toFixed(2)}</td><td>{ESTADO_PROVEEDOR[e.resultado]}</td><td className="text-xs">{e.comite}{e.observaciones && <div className="italic">{e.observaciones}</div>}</td></tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="card space-y-3 overflow-x-auto">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="h2">Evaluaciones del comité (RI-12)</h2>
+                <Link href="/proveedores/evaluaciones" className="link text-sm">Ver todos los proveedores por semestre</Link>
+              </div>
+              {desempenos.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-slate-500">Desempeño por semestre:</span>
+                  {[...desempenos].reverse().map((e) => e.calificacion && <span key={e.id} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${COLOR_CALIFICACION[e.calificacion]}`}>{e.periodo}: {e.total ?? "–"} · {CALIFICACION[e.calificacion]}</span>)}
+                </div>
+              )}
+              {!p.evaluaciones.length ? <p className="text-sm text-slate-500">Todavía no tiene evaluaciones.</p> : (
+                <table className="tbl">
+                  <thead><tr><th>Período</th><th>Tipo</th><th className="text-right">Puntaje</th><th>Calificación</th><th>Detalle</th><th>Comité</th></tr></thead>
+                  <tbody>
+                    {p.evaluaciones.map((e, i) => {
+                      const prev = e.tipo === "DESEMPENO" ? p.evaluaciones.slice(i + 1).find((x) => x.tipo === "DESEMPENO") : undefined;
+                      const delta = prev && e.total !== null && prev.total !== null ? e.total - prev.total : null;
+                      const crit = (e.criterios as Record<string, number> | null) ?? null;
+                      return (
+                        <tr key={e.id} className="align-top">
+                          <td>{e.periodo}<div className="text-xs text-slate-500">{fecha(e.fecha)}</div></td>
+                          <td>{e.tipo === "INICIAL" ? "Inicial" : "Desempeño"}{e.requiereVisita && <div className="text-xs text-amber-700">Requiere visita</div>}</td>
+                          <td className="text-right font-semibold">{e.total ?? (e.puntaje ? `${Number(e.puntaje).toFixed(1)} / 5` : "–")}{delta !== null && delta !== 0 && <span className={`ml-1 text-xs ${delta > 0 ? "text-emerald-700" : "text-red-700"}`}>{delta > 0 ? "▲" : "▼"}{Math.abs(delta)}</span>}</td>
+                          <td>{e.calificacion && <Badge color={COLOR_CALIFICACION[e.calificacion]}>{CALIFICACION[e.calificacion]}</Badge>}{e.resultado && <div className="text-xs text-slate-500">Estado: {ESTADO_PROVEEDOR[e.resultado]}</div>}</td>
+                          <td className="text-xs text-slate-600">{crit ? detalleCriterios(e.tipo, crit) : e.plazos !== null ? `Escala anterior: plazos ${e.plazos}, calidad ${e.calidad}, precio ${e.precio}` : ""}</td>
+                          <td className="text-xs">{e.comite}{e.observaciones && <div className="italic">{e.observaciones}</div>}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
               {puedeEditar && (
-                <ActionForm action={evaluacionAction} className="grid grid-cols-2 gap-2 sm:grid-cols-4" resetOnOk>
-                  <input type="hidden" name="proveedorId" value={p.id} />
-                  <div><label className="label">Período</label><input name="periodo" className="input" defaultValue={new Date().getFullYear()} /></div>
-                  {["plazos", "calidad", "precio"].map((k) => <div key={k}><label className="label">{k} (1-5)</label><input name={k} type="number" min="1" max="5" className="input" required defaultValue={k === "plazos" ? d.sugerido?.plazos : k === "calidad" ? d.sugerido?.calidad : undefined} /></div>)}
-                  {d.sugerido && <p className="col-span-2 text-xs text-slate-500 sm:col-span-4">Plazos y calidad vienen sugeridos según el desempeño de los últimos 12 meses ({pct(d.pctATiempo)} a tiempo, {pct(d.pctRechazo, 1)} de rechazos). El comité puede cambiarlos.</p>}
-                  <div><label className="label">Resultado</label><select name="resultado" className="input" defaultValue="APROBADO"><option value="APROBADO">Aprobado</option><option value="POTENCIAL">Potencial (en desarrollo)</option><option value="SUSPENDIDO">Suspendido</option></select></div>
-                  <div className="col-span-2"><label className="label">Comité</label><input name="comite" className="input" placeholder="Integrantes" /></div>
-                  <div className="col-span-2 sm:col-span-4"><label className="label">Observaciones</label><input name="observaciones" className="input" /></div>
-                  <Submit className="btn-secondary">Registrar evaluación</Submit>
-                </ActionForm>
+                <>
+                  <div className="rounded-lg border border-slate-200 p-3">
+                    <h3 className="text-sm font-semibold">Registrar evaluación de desempeño (semestral)</h3>
+                    <p className="my-2 text-xs text-slate-500">
+                      Datos del semestre {periodoEval}: {dEval.ocs} OC, {dEval.entregas} entregas ({pct(dEval.pctATiempo)} a tiempo), {dEval.noConformes} renglones no conformes, {dEval.facturasConDiferencias} facturas con diferencias.
+                    </p>
+                    <EvaluacionForm
+                      proveedorId={p.id} tipo="DESEMPENO" periodo={periodoEval} periodos={periodos}
+                      sugeridos={{ calidad: dEval.sugerido?.calidad }}
+                      notas={{
+                        calidad: dEval.entregas ? `Sugerido: ${dEval.noConformes} renglones no conformes en ${dEval.entregas} entregas del semestre.` : "Sin entregas registradas en el semestre.",
+                        precio: dEval.cotizaciones ? `Ganó ${dEval.cotizacionesGanadas} de ${dEval.cotizaciones} cotizaciones del semestre.` : "Sin cotizaciones en el semestre.",
+                      }}
+                    />
+                  </div>
+                  <details className="rounded-lg border border-slate-200 p-3">
+                    <summary className="cursor-pointer text-sm font-semibold">{inicial ? `Corregir la evaluación inicial (${inicial.periodo})` : "Registrar evaluación inicial (alta del proveedor)"}</summary>
+                    <div className="mt-2">
+                      <EvaluacionForm
+                        proveedorId={p.id} tipo="INICIAL" periodo={inicial?.periodo ?? actual} periodos={inicial && !periodos.includes(inicial.periodo) ? [inicial.periodo, ...periodos] : periodos}
+                        sugeridos={sugeridosInicial}
+                        notas={{ antiguedad: p.anioAlta ? `Proveedor desde ${p.anioAlta}: ${antiguedadPuntos(p.anioAlta)} puntos.` : "Cargá «Proveedor desde (año)» en los datos del proveedor para calcularla." }}
+                      />
+                    </div>
+                  </details>
+                </>
               )}
             </div>
 

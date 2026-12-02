@@ -42,7 +42,7 @@ export async function seccionesDe(u: UsuarioSesion): Promise<Seccion[]> {
       include: { proveedor: true }, orderBy: { venceEl: "asc" },
     });
     const aEvaluar = await evaluacionesVencidas();
-    add("Proveedores sin evaluación anual del comité (PES-03 6.2.1.2)", aEvaluar.map((x) => ({ texto: x.razonSocial, detalle: x.ultima ? `Última evaluación: ${fecha(x.ultima)}` : "Nunca evaluado", url: link(`/proveedores/${x.id}`) })));
+    add(`Proveedores sin evaluación de desempeño del semestre ${aEvaluar[0]?.periodo ?? ""} (RI-12)`, aEvaluar.map((x) => ({ texto: `${x.razonSocial}${x.critico ? " (crítico)" : ""}`, detalle: x.ultimoPeriodo ? `Última evaluación: ${x.ultimoPeriodo}` : "Nunca evaluado", url: link(`/proveedores/${x.id}`) })));
     const sinRespaldo = await criticasSinRespaldo();
     add("Categorías críticas con menos de dos proveedores aprobados (PES-03 6.5.2.1)", sinRespaldo.map((c) => ({ texto: c.nombre, detalle: c.aprobados.length ? `Sólo ${c.aprobados.map((x) => x.razonSocial).join(", ")}` : "Ningún proveedor aprobado", url: link("/proveedores") })));
     add("Documentos de proveedores vencidos o por vencer", docs.map((d) => ({ texto: `${d.proveedor.razonSocial} · ${d.tipo}`, detalle: d.venceEl! < hoy ? `Venció el ${fecha(d.venceEl)}` : `Vence el ${fecha(d.venceEl)}`, url: link(`/proveedores/${d.proveedorId}`) })));
