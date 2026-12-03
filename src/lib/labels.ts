@@ -1,8 +1,7 @@
 // Textos en español para los enums.
 export const ROL: Record<string, string> = {
-  SOLICITANTE: "Solicitante",
   COMPRAS: "Responsable de compras",
-  JEFE_AREA: "Jefe de área",
+  JEFE_AREA: "Jefatura (solicitante)",
   RESPONSABLE_CC: "Responsable del centro de costo",
   GERENTE_OPERACIONES: "Gerente de operaciones",
   DIRECCION: "Dirección",
@@ -10,6 +9,13 @@ export const ROL: Record<string, string> = {
   DEPOSITO: "Depósito / farmacia",
   TESORERIA: "Administración / tesorería",
   ADMIN: "Administrador",
+};
+
+/** Gerencias de las que puede depender un área (aprueban el nivel «Gerencia del área»). */
+export const GERENCIA_AREA: Record<string, string> = {
+  GERENTE_OPERACIONES: "Operaciones",
+  GERENTE_AF: "Administración y finanzas",
+  DIRECCION: "Dirección",
 };
 
 export const ESTADO_SOLICITUD: Record<string, string> = {

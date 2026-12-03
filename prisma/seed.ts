@@ -71,15 +71,15 @@ async function main() {
   const hash = await bcrypt.hash("compras123", 10);
   const usuariosData: { key: string; nombre: string; email: string; cargo: string; roles: [Rol, string | null][] }[] = [
     { key: "admin", nombre: "Admin Sistema", email: "admin@eci.test", cargo: "Administrador del sistema", roles: [["ADMIN", null]] },
-    { key: "compras", nombre: "Carolina Pereyra", email: "compras@eci.test", cargo: "Responsable de compras", roles: [["COMPRAS", null], ["SOLICITANTE", "central"]] },
-    { key: "farmacia", nombre: "Pablo Quiroga", email: "farmacia@eci.test", cargo: "Encargado de farmacia", roles: [["SOLICITANTE", "central"], ["DEPOSITO", "central"]] },
+    { key: "compras", nombre: "Carolina Pereyra", email: "compras@eci.test", cargo: "Responsable de compras", roles: [["COMPRAS", null], ["JEFE_AREA", "central"]] },
+    { key: "farmacia", nombre: "Pablo Quiroga", email: "farmacia@eci.test", cargo: "Encargado de farmacia", roles: [["JEFE_AREA", "central"], ["DEPOSITO", "central"]] },
     { key: "deposito", nombre: "Sofía Videla", email: "deposito@eci.test", cargo: "Auxiliar de farmacia y depósito", roles: [["DEPOSITO", "central"]] },
-    { key: "coordmed", nombre: "Dra. Laura Giménez", email: "coordinacion.medica@eci.test", cargo: "Coordinadora médica", roles: [["SOLICITANTE", null], ["JEFE_AREA", null]] },
-    { key: "flota", nombre: "Diego Ferreyra", email: "flota@eci.test", cargo: "Jefe de flota", roles: [["SOLICITANTE", null], ["JEFE_AREA", null]] },
+    { key: "coordmed", nombre: "Dra. Laura Giménez", email: "coordinacion.medica@eci.test", cargo: "Coordinadora médica", roles: [["JEFE_AREA", null]] },
+    { key: "flota", nombre: "Diego Ferreyra", email: "flota@eci.test", cargo: "Jefe de flota", roles: [["JEFE_AREA", null]] },
     { key: "jefeops", nombre: "Martín Sosa", email: "jefe.operaciones@eci.test", cargo: "Jefe de operaciones", roles: [["JEFE_AREA", null]] },
-    { key: "godoy", nombre: "Lucas Moyano", email: "base.godoycruz@eci.test", cargo: "Jefe de base Godoy Cruz", roles: [["SOLICITANTE", "godoy"], ["DEPOSITO", "godoy"]] },
-    { key: "guaymallen", nombre: "Valeria Ortiz", email: "base.guaymallen@eci.test", cargo: "Jefa de base Guaymallén", roles: [["SOLICITANTE", "guaymallen"], ["DEPOSITO", "guaymallen"]] },
-    { key: "lasheras", nombre: "Gustavo Funes", email: "base.lasheras@eci.test", cargo: "Jefe de base Las Heras", roles: [["SOLICITANTE", "lasheras"], ["DEPOSITO", "lasheras"]] },
+    { key: "godoy", nombre: "Lucas Moyano", email: "base.godoycruz@eci.test", cargo: "Jefe de base Godoy Cruz", roles: [["JEFE_AREA", "godoy"], ["DEPOSITO", "godoy"]] },
+    { key: "guaymallen", nombre: "Valeria Ortiz", email: "base.guaymallen@eci.test", cargo: "Jefa de base Guaymallén", roles: [["JEFE_AREA", "guaymallen"], ["DEPOSITO", "guaymallen"]] },
+    { key: "lasheras", nombre: "Gustavo Funes", email: "base.lasheras@eci.test", cargo: "Jefe de base Las Heras", roles: [["JEFE_AREA", "lasheras"], ["DEPOSITO", "lasheras"]] },
     { key: "gerops", nombre: "Ricardo Lucero", email: "gerencia.operaciones@eci.test", cargo: "Gerente de operaciones", roles: [["GERENTE_OPERACIONES", null]] },
     { key: "gaf", nombre: "Lic. Andrea Torres", email: "gaf@eci.test", cargo: "Gerente de administración y finanzas", roles: [["GERENTE_AF", null], ["JEFE_AREA", null]] },
     { key: "direccion", nombre: "Dr. Jorge Castillo", email: "direccion@eci.test", cargo: "Director", roles: [["DIRECCION", null]] },
@@ -102,10 +102,11 @@ async function main() {
 
   // --- Áreas y centros de costo -------------------------------------------
   const areasData = [
-    ["Operaciones", "jefeops"], ["Farmacia", "coordmed"], ["Movilidad", "flota"], ["Administración", "gaf"], ["Dirección médica", "coordmed"],
+    ["Operaciones", "jefeops", "GERENTE_OPERACIONES"], ["Farmacia", "coordmed", "GERENTE_OPERACIONES"], ["Movilidad", "flota", "GERENTE_OPERACIONES"],
+    ["Administración", "gaf", "GERENTE_AF"], ["Dirección médica", "coordmed", "DIRECCION"],
   ] as const;
   const area: Record<string, string> = {};
-  for (const [nombre, jefe] of areasData) area[nombre] = (await prisma.area.create({ data: { nombre, jefeId: user[jefe] } })).id;
+  for (const [nombre, jefe, gerencia] of areasData) area[nombre] = (await prisma.area.create({ data: { nombre, jefeId: user[jefe], gerencia } })).id;
   const ccData = [
     ["CC-100", "Operaciones – Casa Central", "Operaciones", "central"],
     ["CC-101", "Operaciones – Base Godoy Cruz", "Operaciones", "godoy"],
@@ -141,8 +142,8 @@ async function main() {
   await prisma.reglaAprobacion.createMany({
     data: [
       { nombre: "Jefe de área", nivel: 1, montoDesde: 0, montoHasta: null, roles: ["JEFE_AREA"] },
-      { id: "regla_responsable_cc", nombre: "Responsable del centro de costo", nivel: 2, montoDesde: 0, montoHasta: null, roles: ["RESPONSABLE_CC"] },
-      { nombre: "Gerente de operaciones", nivel: 3, montoDesde: 500000, montoHasta: null, roles: ["GERENTE_OPERACIONES"] },
+      { id: "regla_responsable_cc", nombre: "Responsable del centro de costo", nivel: 2, montoDesde: 0, montoHasta: null, roles: ["RESPONSABLE_CC"], activa: false },
+      { nombre: "Gerencia del área", nivel: 3, montoDesde: 500000, montoHasta: null, roles: ["GERENTE_OPERACIONES"] },
       { nombre: "Dirección o gerencia de administración y finanzas", nivel: 4, montoDesde: 2000000, montoHasta: null, roles: ["DIRECCION", "GERENTE_AF"] },
     ],
   });

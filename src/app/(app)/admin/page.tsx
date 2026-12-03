@@ -97,7 +97,7 @@ export default async function Admin() {
         </div>
         <div className="card space-y-4">
           <h2 className="h2">Niveles de aprobación</h2>
-          <p className="text-sm text-slate-600">Una regla aplica cuando el monto estimado sin IVA es mayor a “Más de” y menor o igual a “Hasta”. Con “Más de” en 0 aplica siempre. El jefe de área se toma del área de la solicitud; si el jefe es el propio solicitante, aprueba el gerente de operaciones. En los niveles de Dirección o GAF también puede aprobar o rechazar el Responsable de compras (salvo sus propias solicitudes y la ratificación de compras críticas).</p>
+          <p className="text-sm text-slate-600">Una regla aplica cuando el monto estimado sin IVA es mayor a “Más de” y menor o igual a “Hasta”. Con “Más de” en 0 aplica siempre. El jefe de área se toma del área de la solicitud; si el jefe es el propio solicitante, aprueba la gerencia de la que depende el área. En las reglas, «Gerente de operaciones» significa la gerencia del área: se reemplaza por la GAF o Dirección según de quién dependa el área (Datos de la empresa). En los niveles de Dirección o GAF también puede aprobar o rechazar el Responsable de compras (salvo sus propias solicitudes y la ratificación de compras críticas).</p>
           {reglas.map((r) => <div key={r.id} className={r.activa ? "" : "opacity-50"}><FormRegla r={r} /></div>)}
           <div className="border-t pt-3"><FormRegla /></div>
           <p className="text-xs text-slate-500">Vista rápida: {reglas.filter((r) => r.activa).map((r) => `N${r.nivel} ${r.nombre} (${Number(r.montoDesde) ? `> ${money(r.montoDesde)}` : "siempre"}${r.montoHasta ? ` hasta ${money(r.montoHasta)}` : ""})`).join(" · ")}</p>

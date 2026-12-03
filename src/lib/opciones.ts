@@ -1,10 +1,10 @@
 import { prisma } from "./db";
-import { sedesVisibles, tieneRol, type UsuarioSesion } from "./permisos";
+import { ROLES_SOLICITANTES, sedesVisibles, tieneRol, type UsuarioSesion } from "./permisos";
 import { tipoCambioVigente } from "./parametros";
 
 /** Opciones para el formulario de solicitud, limitadas a las sedes del usuario. */
 export async function opcionesSolicitud(u: UsuarioSesion) {
-  const sedesU = tieneRol(u, "SOLICITANTE", "COMPRAS", "ADMIN") ? sedesVisibles(u) : [];
+  const sedesU = tieneRol(u, ...ROLES_SOLICITANTES) ? sedesVisibles(u) : [];
   const where = sedesU ? { id: { in: sedesU } } : {};
   const [sedes, unidades, areas, centros, productos, categorias, tc] = await Promise.all([
     prisma.sede.findMany({ where: { activa: true, ...where }, orderBy: [{ tipo: "asc" }, { nombre: "asc" }], select: { id: true, nombre: true } }),

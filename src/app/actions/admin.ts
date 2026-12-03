@@ -3,7 +3,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 import type { Controlado, EstadoUnidad, Rol, TipoSede, TipoUnidad } from "@prisma/client";
-import { requireUsuario, tieneRol, type UsuarioSesion } from "@/lib/auth";
+import { GERENCIA_AREA } from "@/lib/labels";
+import { ROLES_GLOBALES, requireUsuario, tieneRol, type UsuarioSesion } from "@/lib/auth";
 import { ejecutar, str, num, type Resultado } from "@/lib/actions";
 import { prisma } from "@/lib/db";
 import { auditar } from "@/lib/auditoria";
@@ -53,10 +54,12 @@ export async function usuarioAction(_: Resultado, f: FormData): Promise<Resultad
   const r = await ejecutar(async () => {
     exigeAdmin(u);
     const id = str(f, "id");
+    const vistos = new Set<string>();
     const roles = f.getAll("rol").map(String).map((x) => {
       const [rol, sede] = x.split("|");
-      return { rol: rol as Rol, sedeId: sede || null };
-    });
+      // Los roles de gerencia, Compras, Tesorería y Administrador valen para todas las sedes.
+      return { rol: rol as Rol, sedeId: ROLES_GLOBALES.includes(rol as Rol) ? null : sede || null };
+    }).filter((x) => !vistos.has(`${x.rol}|${x.sedeId}`) && !!vistos.add(`${x.rol}|${x.sedeId}`));
     const data = { nombre: str(f, "nombre"), email: str(f, "email").toLowerCase(), cargo: str(f, "cargo") || null, activo: f.get("activo") === "on" };
     if (!data.nombre || !data.email) throw new ErrorNegocio("Nombre y email son obligatorios.");
     const pass = str(f, "password");
@@ -178,10 +181,12 @@ export async function unidadAction(_: Resultado, f: FormData): Promise<Resultado
 
 export async function areaAction(_: Resultado, f: FormData): Promise<Resultado> {
   return guardarEstructura(f, "Area", async (_u, id) => {
-    const data = { nombre: str(f, "nombre"), jefeId: str(f, "jefeId") || null };
+    const gerencia = (str(f, "gerencia") || "GERENTE_OPERACIONES") as Rol;
+    if (!(gerencia in GERENCIA_AREA)) throw new ErrorNegocio("Gerencia no válida.");
+    const data = { nombre: str(f, "nombre"), jefeId: str(f, "jefeId") || null, gerencia };
     if (!data.nombre) throw new ErrorNegocio("El nombre es obligatorio.");
     return (id ? await prisma.area.update({ where: { id }, data }) : await prisma.area.create({ data })).id;
-  }, "Área guardada. El jefe rige para las solicitudes que se envíen desde ahora.");
+  }, "Área guardada. El jefe y la gerencia rigen para las solicitudes que se envíen desde ahora.");
 }
 
 export async function centroCostoAction(_: Resultado, f: FormData): Promise<Resultado> {

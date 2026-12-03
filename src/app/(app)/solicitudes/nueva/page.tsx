@@ -8,7 +8,7 @@ export default async function NuevaSolicitud({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const u = await requireUsuario();
   const o = await opcionesSolicitud(u);
-  if (!o.sedes.length) return <Alerta tipo="warn">Tu usuario no tiene rol de solicitante en ninguna sede.</Alerta>;
+  if (!o.sedes.length) return <Alerta tipo="warn">Tu usuario no tiene rol de jefatura ni de gerencia: no puede emitir solicitudes.</Alerta>;
   // Reposición sugerida: ?sede=...&item=productoId:cantidad
   const pedidos = (Array.isArray(sp.item) ? sp.item : sp.item ? [sp.item] : []).map((x) => x.split(":"));
   const items = pedidos.flatMap(([id, cant]) => {
@@ -19,7 +19,7 @@ export default async function NuevaSolicitud({ searchParams }: { searchParams: P
   return (
     <>
       <PageHeader title={items.length ? "Solicitud de reposición" : "Nueva solicitud de compra"} />
-      {sp.sede && !sedeOk && <div className="mb-3"><Alerta tipo="warn">No tenés rol de solicitante en esa sede: elegí otra o pedile a un solicitante de la base que la cree.</Alerta></div>}
+      {sp.sede && !sedeOk && <div className="mb-3"><Alerta tipo="warn">No tenés rol de jefatura en esa sede: elegí otra o pedile a la jefatura de la base que la cree.</Alerta></div>}
       <SolicitudForm
         action={guardarSolicitudAction} {...o}
         inicial={{
