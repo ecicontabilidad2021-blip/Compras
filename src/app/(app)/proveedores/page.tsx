@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { OpcionesCategoria } from "@/components/OpcionesCategoria";
+import { idsConHijas } from "@/lib/categorias";
 import type { Prisma } from "@prisma/client";
 import { requireUsuario, tieneRol } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -17,7 +19,7 @@ export default async function Proveedores({ searchParams }: { searchParams: Prom
   const where: Prisma.ProveedorWhereInput = {
     ...(sp.q ? { OR: [{ razonSocial: { contains: sp.q, mode: "insensitive" } }, { nombreFantasia: { contains: sp.q, mode: "insensitive" } }, { cuit: { contains: sp.q.replace(/\D/g, "") || sp.q } }] } : {}),
     ...(sp.estado ? { estado: sp.estado as never } : {}),
-    ...(sp.categoria ? { categorias: { some: { id: sp.categoria } } } : {}),
+    ...(sp.categoria ? { categorias: { some: { id: { in: await idsConHijas(sp.categoria) } } } } : {}),
     ...(sp.critico ? { esCritico: true } : {}),
     ...(sp.docs ? { documentos: { some: { venceEl: { lte: en30 } } } } : {}),
   };
@@ -40,7 +42,7 @@ export default async function Proveedores({ searchParams }: { searchParams: Prom
           <select className="input" name="estado" defaultValue={sp.estado ?? ""}><option value="">Todos</option>{Object.entries(ESTADO_PROVEEDOR).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         </div>
         <div><label className="label">Categoría</label>
-          <select className="input" name="categoria" defaultValue={sp.categoria ?? ""}><option value="">Todas</option>{categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select>
+          <select className="input" name="categoria" defaultValue={sp.categoria ?? ""}><option value="">Todas</option><OpcionesCategoria categorias={categorias} grupos /></select>
         </div>
         <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="docs" value="1" defaultChecked={!!sp.docs} /> Con documentación vencida o por vencer</label>
         <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="critico" value="1" defaultChecked={!!sp.critico} /> Sólo críticos</label>

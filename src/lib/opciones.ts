@@ -12,7 +12,7 @@ export async function opcionesSolicitud(u: UsuarioSesion) {
     prisma.area.findMany({ orderBy: { nombre: "asc" }, select: { id: true, nombre: true } }),
     prisma.centroCosto.findMany({ where: { activo: true }, orderBy: { codigo: "asc" }, select: { id: true, codigo: true, nombre: true, areaId: true, sedeId: true } }),
     prisma.producto.findMany({ where: { activo: true }, orderBy: { codigo: "asc" }, include: { categoria: true } }),
-    prisma.categoria.findMany({ orderBy: { nombre: "asc" }, select: { id: true, nombre: true, esServicio: true, exigeLote: true } }),
+    prisma.categoria.findMany({ orderBy: { nombre: "asc" }, select: { id: true, nombre: true, padreId: true, esServicio: true, exigeLote: true } }),
     tipoCambioVigente(),
   ]);
   return {

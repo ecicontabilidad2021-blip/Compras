@@ -7,6 +7,7 @@ import { requireUsuario, tieneRol, type UsuarioSesion } from "@/lib/auth";
 import { ejecutar, str, num, type Resultado } from "@/lib/actions";
 import { prisma } from "@/lib/db";
 import { auditar } from "@/lib/auditoria";
+import { fusionarCategoria } from "@/lib/categorias";
 import { ErrorNegocio } from "@/lib/solicitudes";
 import { parseDate } from "@/lib/format";
 
@@ -199,6 +200,20 @@ export async function categoriaAction(_: Resultado, f: FormData): Promise<Result
     const data = { nombre: str(f, "nombre"), padreId: str(f, "padreId") || null, esCritica: si(f, "esCritica"), exigeLote: si(f, "exigeLote"), esServicio: si(f, "esServicio") };
     if (!data.nombre) throw new ErrorNegocio("El nombre es obligatorio.");
     if (id && data.padreId === id) throw new ErrorNegocio("Una categoría no puede ser padre de sí misma.");
+    if (data.padreId && (await prisma.categoria.findUnique({ where: { id: data.padreId } }))?.padreId)
+      throw new ErrorNegocio("El grupo tiene que ser una categoría principal: las subcategorías no pueden tener subcategorías.");
     return (id ? await prisma.categoria.update({ where: { id }, data }) : await prisma.categoria.create({ data })).id;
   }, "Categoría guardada.");
+}
+
+export async function fusionarCategoriaAction(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await requireUsuario();
+  const r = await ejecutar(async () => {
+    exigeAdmin(u);
+    const origenId = str(f, "origenId"), destinoId = str(f, "destinoId");
+    if (!origenId || !destinoId) throw new ErrorNegocio("Elegí la categoría a fusionar y en cuál.");
+    await prisma.$transaction((tx) => fusionarCategoria(tx, origenId, destinoId, u.id));
+  }, "Categorías fusionadas: todo lo de la primera pasó a la segunda.");
+  revalidatePath("/admin/estructura");
+  return r;
 }
