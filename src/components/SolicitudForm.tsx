@@ -9,7 +9,7 @@ type Unidad = { id: string; codigo: string; sedeId: string; tipo: string; estado
 type Centro = { id: string; codigo: string; nombre: string; areaId: string; sedeId: string | null };
 type Producto = { id: string; codigo: string; descripcion: string; unidadMedida: string; precio: number | null; moneda: "ARS" | "USD"; controlado: string; categoria: string };
 type Categoria = { id: string; nombre: string; padreId: string | null; esServicio: boolean; exigeLote: boolean };
-type Item = { productoId: string | null; generico: boolean; categoriaId: string; descripcion: string; cantidad: string; unidadMedida: string; precioEstimado: string; moneda: "ARS" | "USD" };
+type Item = { productoId: string | null; generico: boolean; categoriaId: string; descripcion: string; detalle: string; cantidad: string; unidadMedida: string; precioEstimado: string; moneda: "ARS" | "USD" };
 
 export type SolicitudInicial = {
   id?: string;
@@ -25,7 +25,7 @@ export type SolicitudInicial = {
   items: Item[];
 };
 
-const vacio = (generico = false): Item => ({ productoId: null, generico, categoriaId: "", descripcion: "", cantidad: "1", unidadMedida: "unidad", precioEstimado: "", moneda: "ARS" });
+const vacio = (generico = false): Item => ({ productoId: null, generico, categoriaId: "", descripcion: "", detalle: "", cantidad: "1", unidadMedida: "unidad", precioEstimado: "", moneda: "ARS" });
 const fmt = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(n);
 
 export function SolicitudForm({
@@ -57,7 +57,7 @@ export function SolicitudForm({
       : { generico: false, productoId: null, categoriaId: "", descripcion: "", unidadMedida: "unidad", precioEstimado: "" });
 
   const itemsJson = JSON.stringify(items.filter((i) => i.descripcion.trim()).map((i) => ({
-    productoId: i.productoId, categoriaId: i.productoId ? null : i.categoriaId || null, descripcion: i.descripcion,
+    productoId: i.productoId, categoriaId: i.productoId ? null : i.categoriaId || null, descripcion: i.descripcion, detalle: i.detalle,
     cantidad: i.cantidad, unidadMedida: i.unidadMedida, moneda: i.moneda, precioEstimado: i.precioEstimado === "" ? null : i.precioEstimado,
   })));
   const hayGenericos = items.some((i) => !i.productoId && i.descripcion.trim());
@@ -208,6 +208,11 @@ export function SolicitudForm({
               </div>
               <div className="flex items-end sm:col-span-1">
                 <button type="button" className="btn-secondary w-full" onClick={() => setItems((xs) => xs.length > 1 ? xs.filter((_, i) => i !== idx) : [vacio()])} aria-label="Quitar ítem">✕</button>
+              </div>
+              <div className="col-span-2 sm:col-span-12">
+                <label className="label">Detalle / especificaciones (opcional)</label>
+                <textarea className="input" rows={2} value={it.detalle} onChange={(e) => setItem(idx, { detalle: e.target.value })}
+                  placeholder={it.generico ? "Ej.: equipo split 3000 frigorías, incluye carga de gas y limpieza de filtros" : "Ej.: marca preferida, presentación, medida, modelo compatible…"} />
               </div>
             </div>
           ))}

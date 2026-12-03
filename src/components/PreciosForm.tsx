@@ -1,5 +1,5 @@
 // Campos comunes para cargar precios por renglón (cotización y compra directa).
-type Renglon = { id: string; descripcion: string; unidad: string; cantidad: number; precio: number | null; iva: number };
+type Renglon = { id: string; descripcion: string; detalle?: string | null; unidad: string; cantidad: number; precio: number | null; iva: number };
 
 export function CamposCabecera({ moneda = "ARS", plazo, condicion, validez, numero }: { moneda?: string; plazo?: number | null; condicion?: string | null; validez?: number | null; numero?: string | null }) {
   return (
@@ -21,7 +21,7 @@ export function TablaPrecios({ renglones }: { renglones: Renglon[] }) {
         <tbody>
           {renglones.map((r) => (
             <tr key={r.id}>
-              <td>{r.descripcion}<div className="text-xs text-slate-500">{r.unidad}</div><input type="hidden" name="itemId" value={r.id} /></td>
+              <td>{r.descripcion}{r.detalle && <div className="whitespace-pre-wrap text-xs text-slate-600">{r.detalle}</div>}<div className="text-xs text-slate-500">{r.unidad}</div><input type="hidden" name="itemId" value={r.id} /></td>
               <td><input name={`cant_${r.id}`} type="number" step="any" min="0" defaultValue={r.cantidad} className="input" /></td>
               <td><input name={`precio_${r.id}`} type="number" step="any" min="0" defaultValue={r.precio ?? ""} className="input" /></td>
               <td>

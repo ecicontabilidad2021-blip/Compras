@@ -25,7 +25,7 @@ export default async function CargarCotizacion({ params }: { params: Promise<{ i
           <input type="hidden" name="solicitudId" value={c.solicitudId} />
           <CamposCabecera moneda={c.moneda} plazo={c.plazoEntregaDias} condicion={c.condicionPago} validez={c.validezDias} numero={c.numeroProveedor} />
           <TablaPrecios renglones={c.items.map((i) => ({
-            id: i.id, descripcion: i.solicitudItem.descripcion, unidad: i.solicitudItem.unidadMedida, cantidad: Number(i.cantidad),
+            id: i.id, descripcion: i.solicitudItem.descripcion, detalle: i.solicitudItem.detalle, unidad: i.solicitudItem.unidadMedida, cantidad: Number(i.cantidad),
             precio: Number(i.precioUnitario) || null, iva: Number(i.alicuotaIva),
           }))} />
           <div className="flex justify-end gap-2">

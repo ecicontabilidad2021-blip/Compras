@@ -24,7 +24,7 @@ export default async function EditarSolicitud({ params }: { params: Promise<{ id
           id: s.id, sedeId: s.sedeId, unidadId: s.unidadId ?? "", areaId: s.areaId, centroCostoId: s.centroCostoId, prioridad: s.prioridad,
           origen: s.origen, justificacion: s.justificacion, motivoCritico: s.motivoCritico ?? "", fechaNecesaria: isoDate(s.fechaNecesaria),
           items: s.items.map((i) => ({
-            productoId: i.productoId, generico: !i.productoId, categoriaId: i.categoriaId ?? "", descripcion: i.descripcion, cantidad: i.cantidad.toString(), unidadMedida: i.unidadMedida,
+            productoId: i.productoId, generico: !i.productoId, categoriaId: i.categoriaId ?? "", descripcion: i.descripcion, detalle: i.detalle ?? "", cantidad: i.cantidad.toString(), unidadMedida: i.unidadMedida,
             precioEstimado: i.precioEstimado?.toString() ?? "", moneda: i.moneda,
           })),
         }}

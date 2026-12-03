@@ -39,6 +39,7 @@ export default async function Recibir({ params }: { params: Promise<{ id: string
               <input type="hidden" name="itemId" value={i.id} />
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <span className="font-semibold">{i.descripcion}</span>
+                {i.detalle && <span className="w-full whitespace-pre-wrap text-xs text-slate-600">{i.detalle}</span>}
                 <span className="text-sm text-slate-500">pendiente {qty(pend)} {i.unidadMedida}</span>
                 {!i.productoId && <Badge color="bg-amber-100 text-amber-800">Genérico{servicio ? " · servicio" : ""}</Badge>}
                 {exige && <Badge color="bg-sky-100 text-sky-800">Lote y vencimiento obligatorios</Badge>}

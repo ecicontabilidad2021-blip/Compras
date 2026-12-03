@@ -50,7 +50,7 @@ export async function pedirCotizaciones(u: UsuarioSesion, solicitudId: string, p
   });
   if (enviarMail) {
     const empresa = await getParametro("EMPRESA_NOMBRE");
-    const detalle = s.items.map((i) => `- ${qty(i.cantidad)} ${i.unidadMedida} · ${i.descripcion}`).join("\n");
+    const detalle = s.items.map((i) => `- ${qty(i.cantidad)} ${i.unidadMedida} · ${i.descripcion}${i.detalle ? `\n  ${i.detalle.replace(/\n/g, "\n  ")}` : ""}`).join("\n");
     for (const p of s.nuevos) {
       if (!p.emailOC) continue;
       await enviarEmail({
@@ -225,7 +225,7 @@ async function crearOC(tx: Tx, u: UsuarioSesion, solicitudId: string, cotizacion
       condicionPago: c.condicionPago, plazoEntregaDias: c.plazoEntregaDias, observaciones,
       items: {
         create: items.map((i) => ({
-          solicitudItemId: i.solicitudItemId, productoId: i.solicitudItem.productoId, descripcion: i.solicitudItem.descripcion,
+          solicitudItemId: i.solicitudItemId, productoId: i.solicitudItem.productoId, descripcion: i.solicitudItem.descripcion, detalle: i.solicitudItem.detalle,
           unidadMedida: i.solicitudItem.unidadMedida, cantidad: i.cantidad, precioUnitario: i.precioUnitario, alicuotaIva: i.alicuotaIva,
         })),
       },
