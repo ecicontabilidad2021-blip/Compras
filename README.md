@@ -134,7 +134,11 @@ En **Administración → Carga de datos desde Excel** (`/admin/importar`) se des
 
 ## Responsable de compras
 
-El rol **Responsable de compras** tiene además las competencias de los demás roles operativos en todas las sedes: solicitante, jefe de área, gerente de operaciones, Dirección, GAF, depósito/farmacia y tesorería (no las de Administrador). En el circuito de aprobación cuenta como uno más del grupo en los niveles de **Dirección o GAF**: cualquiera de ellos puede aprobar o rechazar. Nunca decide sus propias solicitudes ni la ratificación posterior de las compras críticas, que controla justamente lo que hizo Compras. Ver `src/lib/permisos.ts`.
+El rol **Responsable de compras** tiene además las competencias de los demás roles operativos en todas las sedes: jefatura (solicitante), gerente de operaciones, Dirección, GAF, depósito/farmacia y tesorería (no las de Administrador). En el circuito de aprobación cuenta como uno más del grupo en los niveles de **Dirección o GAF**: cualquiera de ellos puede aprobar o rechazar. Nunca decide sus propias solicitudes ni la ratificación posterior de las compras críticas, que controla justamente lo que hizo Compras. Ver `src/lib/permisos.ts`.
+
+## Jefatura (solicitante)
+
+Solicitante y Jefe de área son un solo rol, **Jefatura (solicitante)**: las jefaturas son las que emiten las solicitudes. Las gerencias (operaciones, Dirección y GAF) también pueden emitirlas, y siguen aprobando según el monto. La sede del rol limita dónde puede pedir (vacía = todas). Quién aprueba el nivel «Jefe de área» de cada solicitud sigue saliendo del jefe cargado en el área (Administración → Datos de la empresa), no del rol. En la planilla de carga se aceptan también «Solicitante» y «Jefe de área» de planillas anteriores.
 
 ## Ítems genéricos (productos o servicios sin código)
 

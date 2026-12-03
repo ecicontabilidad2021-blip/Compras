@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { requireUsuario } from "@/lib/auth";
+import { requireUsuario, tieneRol } from "@/lib/auth";
+import { ROLES_SOLICITANTES } from "@/lib/permisos";
 import { prisma } from "@/lib/db";
 import { whereSolicitudesVisibles } from "@/lib/consultas";
 import { ESTADO_SOLICITUD, PRIORIDAD } from "@/lib/labels";
@@ -35,7 +36,7 @@ export default async function Solicitudes({ searchParams }: { searchParams: SP }
 
   return (
     <>
-      <PageHeader title="Solicitudes de compra" actions={<Link href="/solicitudes/nueva" className="btn-primary">+ Nueva solicitud</Link>} />
+      <PageHeader title="Solicitudes de compra" actions={tieneRol(u, ...ROLES_SOLICITANTES) && <Link href="/solicitudes/nueva" className="btn-primary">+ Nueva solicitud</Link>} />
       <Filtros limpiar="/solicitudes">
         <div className="lg:col-span-1">
           <label className="label">Buscar</label>

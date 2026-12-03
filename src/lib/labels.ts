@@ -1,8 +1,7 @@
 // Textos en español para los enums.
 export const ROL: Record<string, string> = {
-  SOLICITANTE: "Solicitante",
   COMPRAS: "Responsable de compras",
-  JEFE_AREA: "Jefe de área",
+  JEFE_AREA: "Jefatura (solicitante)",
   RESPONSABLE_CC: "Responsable del centro de costo",
   GERENTE_OPERACIONES: "Gerente de operaciones",
   DIRECCION: "Dirección",

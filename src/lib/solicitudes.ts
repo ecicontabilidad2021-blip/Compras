@@ -6,7 +6,7 @@ import { notificar, usuariosConRol } from "./notificaciones";
 import { numeroSolicitud } from "./secuencia";
 import { tipoCambioVigente } from "./parametros";
 import type { UsuarioSesion } from "./permisos";
-import { rolesQueDeciden, tieneRol } from "./permisos";
+import { ROLES_SOLICITANTES, rolesQueDeciden, tieneRol } from "./permisos";
 
 type Tx = Prisma.TransactionClient;
 
@@ -71,7 +71,7 @@ async function montoEnPesos(items: ItemInput[]): Promise<{ monto: number; tc: nu
 
 export async function guardarSolicitud(u: UsuarioSesion, d: SolicitudInput, id?: string): Promise<string> {
   validarInput(d);
-  if (!tieneRol(u, "SOLICITANTE", "COMPRAS", "ADMIN") && !u.roles.length) throw new ErrorNegocio("Sin permiso.");
+  if (!tieneRol(u, ...ROLES_SOLICITANTES)) throw new ErrorNegocio("Sólo las jefaturas y las gerencias emiten solicitudes.");
   const { monto, tc } = await montoEnPesos(d.items);
   const idsProd = d.items.map((i) => i.productoId).filter(Boolean) as string[];
   const prods = new Map((await prisma.producto.findMany({ where: { id: { in: idsProd } }, select: { id: true, categoriaId: true } })).map((p) => [p.id, p]));

@@ -64,7 +64,7 @@ export const HOJAS: Hoja[] = [
     para: "Qué puede hacer cada usuario y en qué sede. Una fila por rol; un usuario puede tener varios.",
     cols: [
       { key: "email", header: "Email del usuario", req: true, ancho: 30, ref: ref("Usuarios", "B"), ayuda: "Email de la hoja Usuarios" },
-      { key: "rol", header: "Rol", req: true, ancho: 34, lista: Object.values(ROL_PLANILLA), ayuda: "Elegí de la lista. Ej.: Solicitante" },
+      { key: "rol", header: "Rol", req: true, ancho: 34, lista: Object.values(ROL_PLANILLA), ayuda: "Elegí de la lista. Ej.: Jefatura (solicitante)" },
       { key: "sede", header: "Sede", ancho: 26, ref: ref("Sedes"), ayuda: "Nombre de la hoja Sedes. Vacío = todas las sedes" },
     ],
   },
@@ -403,6 +403,13 @@ function bool(c: Celda): boolean | undefined | "error" {
   return "error";
 }
 
+/** Planillas anteriores: «Solicitante» y «Jefe de área» eran dos roles y ahora son uno solo (Jefatura). */
+const ROL_ALIAS: Record<string, Rol> = { solicitante: "JEFE_AREA", "jefe de area": "JEFE_AREA", jefatura: "JEFE_AREA" };
+function rolDe(c: Celda): Rol | null | "error" {
+  if (c !== null && ROL_ALIAS[norm(String(c))]) return ROL_ALIAS[norm(String(c))];
+  return enumDe<Rol>(ROL_PLANILLA, c);
+}
+
 function enumDe<T extends string>(mapa: Record<string, string>, c: Celda): T | null | "error" {
   if (c === null) return null;
   const s = norm(String(c));
@@ -597,7 +604,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
     const vistos = new Set<string>();
     for (const r of datos[hoja]) {
       const email = obligatorio(r, "email", "Email del usuario").toLowerCase();
-      const rol = r.v.rol === null ? (err(r.fila, "Falta «Rol»."), null) : enumDe<Rol>(ROL_PLANILLA, r.v.rol);
+      const rol = r.v.rol === null ? (err(r.fila, "Falta «Rol»."), null) : rolDe(r.v.rol);
       if (rol === "error") err(r.fila, `Rol «${txt(r.v.rol)}» no válido: elegilo de la lista.`);
       const sedeId = sedeDe(r, "sede", false);
       if (email && !emailsPlanilla.has(email) && !usuarios.has(email)) err(r.fila, `El email ${email} no está en la hoja Usuarios.`);

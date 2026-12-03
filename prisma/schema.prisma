@@ -15,9 +15,8 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 enum Rol {
-  SOLICITANTE
   COMPRAS
-  JEFE_AREA
+  JEFE_AREA // jefatura: emite solicitudes y, como jefe de un área, las aprueba
   GERENTE_OPERACIONES
   DIRECCION
   GERENTE_AF

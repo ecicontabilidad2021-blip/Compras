@@ -7,6 +7,7 @@ import { fecha, money, diasHasta } from "@/lib/format";
 import { EstadoBadge, PrioridadBadge, PageHeader, Badge } from "@/components/ui";
 import { sugerenciasReposicion, lotesPorVencer, rangoVencimiento } from "@/lib/stock";
 import { sedesVisibles } from "@/lib/auth";
+import { ROLES_SOLICITANTES } from "@/lib/permisos";
 
 const ABIERTOS = ["EN_APROBACION", "OBSERVADA", "APROBADA", "COMPRA_CRITICA", "EN_COTIZACION", "ADJUDICADA", "OC_EMITIDA", "RECIBIDA_PARCIAL"] as const;
 
@@ -33,7 +34,7 @@ export default async function Inicio() {
 
   return (
     <>
-      <PageHeader title={`Hola, ${u.nombre.split(" ")[0]}`} actions={<Link href="/solicitudes/nueva" className="btn-primary">+ Nueva solicitud</Link>} />
+      <PageHeader title={`Hola, ${u.nombre.split(" ")[0]}`} actions={tieneRol(u, ...ROLES_SOLICITANTES) && <Link href="/solicitudes/nueva" className="btn-primary">+ Nueva solicitud</Link>} />
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Link href="/aprobaciones" className={`card ${aprob.length ? "border-amber-400 bg-amber-50" : ""}`}>

@@ -12,7 +12,7 @@ export type UsuarioSesion = {
  * El Responsable de compras tiene también las competencias de los demás roles operativos, en todas las sedes.
  * No incluye Administrador (usuarios, reglas y parámetros). Las aprobaciones se rigen por `puedeDecidir`.
  */
-export const ROLES_QUE_CUBRE_COMPRAS: Rol[] = ["SOLICITANTE", "JEFE_AREA", "GERENTE_OPERACIONES", "DIRECCION", "GERENTE_AF", "DEPOSITO", "TESORERIA"];
+export const ROLES_QUE_CUBRE_COMPRAS: Rol[] = ["JEFE_AREA", "GERENTE_OPERACIONES", "DIRECCION", "GERENTE_AF", "DEPOSITO", "TESORERIA"];
 
 function rolesEfectivos(u: UsuarioSesion): { rol: Rol; sedeId: string | null }[] {
   if (!u.roles.some((r) => r.rol === "COMPRAS")) return u.roles;
@@ -37,6 +37,9 @@ export function rolesQueDeciden(roles: Rol[], esPosterior = false): Rol[] {
   if (esPosterior || roles.includes("COMPRAS") || !roles.some((r) => ROLES_CON_COMPRAS.includes(r))) return roles;
   return [...roles, "COMPRAS"];
 }
+
+/** Roles que emiten solicitudes: las jefaturas y las gerencias (y Compras y el administrador). */
+export const ROLES_SOLICITANTES: Rol[] = ["JEFE_AREA", "GERENTE_OPERACIONES", "DIRECCION", "GERENTE_AF", "COMPRAS", "ADMIN"];
 
 /** Roles que ven todas las sedes. */
 const ROLES_GLOBALES: Rol[] = ["COMPRAS", "GERENTE_OPERACIONES", "DIRECCION", "GERENTE_AF", "TESORERIA", "ADMIN"];
