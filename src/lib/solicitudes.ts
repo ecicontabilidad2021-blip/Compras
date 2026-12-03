@@ -204,6 +204,9 @@ export async function aprobadoresDe(tx: Tx | typeof prisma, a: { aprobadorId: st
 
 export function puedeDecidir(u: UsuarioSesion, a: { aprobadorId: string | null; roles: Rol[]; decision: Decision; esPosterior?: boolean }, solicitanteId: string) {
   if (a.decision !== "PENDIENTE" || u.id === solicitanteId) return false;
+  // El responsable de compras controla todo el proceso: decide cualquier nivel de la aprobación previa
+  // (también los asignados a una persona). No sus propias solicitudes ni la ratificación de las críticas.
+  if (!a.esPosterior && u.roles.some((r) => r.rol === "COMPRAS")) return true;
   if (a.aprobadorId) return a.aprobadorId === u.id;
   const roles = rolesQueDeciden(a.roles, a.esPosterior);
   return u.roles.some((r) => roles.includes(r.rol));
@@ -282,6 +285,10 @@ export async function decidirAprobacion(u: UsuarioSesion, aprobacionId: string, 
     if (!enCurso.some((x) => x.id === a.id)) throw new ErrorNegocio("Este nivel todavía no está en curso.");
     if (!a.esPosterior && s.estado !== "EN_APROBACION") throw new ErrorNegocio("La solicitud no está en aprobación.");
 
+    if (a.aprobadorId && a.aprobadorId !== u.id) {
+      const asignado = await tx.usuario.findUnique({ where: { id: a.aprobadorId }, select: { nombre: true } });
+      await auditar(tx, { entidad: "Solicitud", entidadId: s.id, usuarioId: u.id, accion: `Decidió el nivel ${a.nivel} (${a.nombre}) en lugar de ${asignado?.nombre ?? "el aprobador asignado"}` });
+    }
     await tx.aprobacion.update({ where: { id: a.id }, data: { decision, comentario: comentario.trim() || null, decididaEl: new Date(), aprobadorId: u.id } });
     const url = `/solicitudes/${s.id}`;
 
