@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { OpcionesCategoria } from "@/components/OpcionesCategoria";
+import { idsConHijas } from "@/lib/categorias";
 import type { Prisma } from "@prisma/client";
 import { requireUsuario, tieneRol } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -11,7 +13,7 @@ export default async function Catalogo({ searchParams }: { searchParams: Promise
   const u = await requireUsuario();
   const where: Prisma.ProductoWhereInput = {
     ...(sp.q ? { OR: [{ codigo: { contains: sp.q, mode: "insensitive" } }, { descripcion: { contains: sp.q, mode: "insensitive" } }] } : {}),
-    ...(sp.categoria ? { categoriaId: sp.categoria } : {}),
+    ...(sp.categoria ? { categoriaId: { in: await idsConHijas(sp.categoria) } } : {}),
     ...(sp.controlado ? { controlado: { not: "NO" } } : {}),
   };
   const [productos, categorias] = await Promise.all([
@@ -23,7 +25,7 @@ export default async function Catalogo({ searchParams }: { searchParams: Promise
       <PageHeader title="Catálogo de productos" actions={tieneRol(u, "COMPRAS", "ADMIN") && <Link href="/catalogo/nuevo" className="btn-primary">+ Nuevo producto</Link>} />
       <Filtros limpiar="/catalogo">
         <div className="lg:col-span-2"><label className="label">Buscar</label><input className="input" name="q" defaultValue={sp.q} placeholder="Código o descripción" /></div>
-        <div><label className="label">Categoría</label><select className="input" name="categoria" defaultValue={sp.categoria ?? ""}><option value="">Todas</option>{categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></div>
+        <div><label className="label">Categoría</label><select className="input" name="categoria" defaultValue={sp.categoria ?? ""}><option value="">Todas</option><OpcionesCategoria categorias={categorias} grupos /></select></div>
         <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="controlado" value="1" defaultChecked={!!sp.controlado} /> Sólo controlados</label>
       </Filtros>
       {!productos.length ? <Empty>Sin productos.</Empty> : (

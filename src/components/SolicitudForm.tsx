@@ -1,4 +1,5 @@
 "use client";
+import { OpcionesCategoria } from "@/components/OpcionesCategoria";
 import { useMemo, useState } from "react";
 import { ActionForm, Submit } from "./forms";
 import type { Resultado } from "@/lib/actions";
@@ -7,7 +8,7 @@ type Opcion = { id: string; nombre: string };
 type Unidad = { id: string; codigo: string; sedeId: string; tipo: string; estado: string };
 type Centro = { id: string; codigo: string; nombre: string; areaId: string; sedeId: string | null };
 type Producto = { id: string; codigo: string; descripcion: string; unidadMedida: string; precio: number | null; moneda: "ARS" | "USD"; controlado: string; categoria: string };
-type Categoria = { id: string; nombre: string; esServicio: boolean; exigeLote: boolean };
+type Categoria = { id: string; nombre: string; padreId: string | null; esServicio: boolean; exigeLote: boolean };
 type Item = { productoId: string | null; generico: boolean; categoriaId: string; descripcion: string; detalle: string; cantidad: string; unidadMedida: string; precioEstimado: string; moneda: "ARS" | "USD" };
 
 export type SolicitudInicial = {
@@ -173,7 +174,7 @@ export function SolicitudForm({
                     <label className="label">Categoría</label>
                     <select className="input" value={it.categoriaId} onChange={(e) => setItem(idx, { categoriaId: e.target.value })}>
                       <option value="">Elegí…</option>
-                      {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.esServicio ? " (servicio)" : ""}</option>)}
+                      <OpcionesCategoria categorias={categorias.filter((c) => !categorias.some((x) => x.padreId === c.id))} servicio />
                     </select>
                   </div>
                 </>

@@ -1,4 +1,5 @@
 import { requireRol } from "@/lib/auth";
+import { OpcionesCategoria } from "@/components/OpcionesCategoria";
 import { prisma } from "@/lib/db";
 import { PARAMETROS_DEFAULT } from "@/lib/parametros";
 import { ROL, TIPO_UNIDAD } from "@/lib/labels";
@@ -74,7 +75,7 @@ export default async function Admin() {
       <div className="sm:col-span-2"><label className="label">Nombre</label><input name="nombre" defaultValue={r?.nombre} className="input" required /></div>
       <div><label className="label">Más de ($)</label><input name="montoDesde" type="number" step="any" defaultValue={r ? Number(r.montoDesde) : 0} className="input" /></div>
       <div><label className="label">Hasta ($)</label><input name="montoHasta" type="number" step="any" defaultValue={r?.montoHasta ? Number(r.montoHasta) : ""} placeholder="Sin tope" className="input" /></div>
-      <div><label className="label">Categoría</label><select name="categoriaId" defaultValue={r?.categoriaId ?? ""} className="input"><option value="">Todas</option>{categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></div>
+      <div><label className="label">Categoría</label><select name="categoriaId" defaultValue={r?.categoriaId ?? ""} className="input"><option value="">Todas</option><OpcionesCategoria categorias={categorias} /></select></div>
       <div className="text-xs">{APROBADORES.map((a) => <label key={a} className="flex items-center gap-1"><input type="checkbox" name="roles" value={a} defaultChecked={r?.roles.includes(a)} /> {ROL[a]}</label>)}</div>
       <div className="flex flex-col gap-1"><label className="flex items-center gap-1 text-xs"><input type="checkbox" name="activa" defaultChecked={r?.activa ?? true} /> Activa</label><Submit className="btn-secondary text-xs">{r ? "Guardar" : "Agregar"}</Submit></div>
     </ActionForm>

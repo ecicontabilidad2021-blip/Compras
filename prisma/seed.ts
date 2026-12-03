@@ -6,6 +6,7 @@ process.env.SEED = "1";
 import { PrismaClient, type Rol } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { PARAMETROS_DEFAULT } from "../src/lib/parametros";
+import { CATEGORIAS_ESTANDAR } from "../src/lib/categoriasEstandar";
 import type { UsuarioSesion } from "../src/lib/permisos";
 import { guardarSolicitud, enviarSolicitud, decidirAprobacion, aprobadoresDe, type ItemInput } from "../src/lib/solicitudes";
 import { pedirCotizaciones, cargarCotizacion, adjudicar, emitirOC, compraDirectaCritica, marcarOCEnviada } from "../src/lib/compras";
@@ -115,7 +116,7 @@ async function main() {
     ["CC-200", "Farmacia central", "Farmacia", null],
     ["CC-300", "Flota y mantenimiento", "Movilidad", null],
     ["CC-400", "Administración", "Administración", null],
-    ["CC-500", "Equipamiento biomédico", "Dirección médica", null],
+    ["CC-500", "Compra de equipos biomédicos", "Dirección médica", null],
   ] as const;
   const cc: Record<string, string> = {};
   // Responsable (gestor del costo) de cada centro: aprueba todas sus solicitudes después del jefe de área.
@@ -127,14 +128,14 @@ async function main() {
     cc[codigo] = (await prisma.centroCosto.create({ data: { codigo, nombre, areaId: area[a], sedeId: s ? sede[s] : null, responsableId: user[responsableCC[codigo]] } })).id;
 
   // --- Categorías ----------------------------------------------------------
-  const catData = [
-    ["Medicamentos", true, true, false], ["Descartables e insumos médicos", true, true, false], ["Oxígeno medicinal", true, true, false],
-    ["Equipamiento biomédico", true, false, false], ["Repuestos y servicios de flota", true, false, false], ["Combustible", true, false, false],
-    ["Uniformes", false, false, false], ["Artículos de oficina", false, false, false], ["Servicios técnicos", true, false, true],
-  ] as const;
   const cat: Record<string, string> = {};
-  for (const [nombre, esCritica, exigeLote, esServicio] of catData)
-    cat[nombre] = (await prisma.categoria.create({ data: { nombre, esCritica, exigeLote, esServicio } })).id;
+  for (const g of CATEGORIAS_ESTANDAR) {
+    const grupo = await prisma.categoria.create({ data: { nombre: g.nombre } });
+    for (const c of g.subcategorias)
+      cat[c.nombre] = (await prisma.categoria.create({
+        data: { nombre: c.nombre, padreId: grupo.id, esCritica: !!c.critica, exigeLote: !!c.lote, esServicio: !!c.servicio },
+      })).id;
+  }
 
   // --- Reglas de aprobación (jefe de área y responsable del centro de costo siempre + escalamiento por monto) ---
   await prisma.reglaAprobacion.createMany({
@@ -161,33 +162,33 @@ async function main() {
     ["MED-010", "Diazepam 10 mg/2 ml ampolla", "ampolla", "Medicamentos", 1900, "PSICOTROPICO"],
     ["MED-011", "Morfina clorhidrato 10 mg/ml ampolla", "ampolla", "Medicamentos", 4100, "ESTUPEFACIENTE"],
     ["MED-012", "Fentanilo 0,05 mg/ml ampolla x 5 ml", "ampolla", "Medicamentos", 5600, "ESTUPEFACIENTE"],
-    ["DES-001", "Guantes de nitrilo talle M caja x 100", "caja", "Descartables e insumos médicos", 9800],
-    ["DES-002", "Jeringa descartable 10 ml con aguja 21G", "unidad", "Descartables e insumos médicos", 210],
-    ["DES-003", "Catéter intravenoso 18G", "unidad", "Descartables e insumos médicos", 620],
-    ["DES-004", "Catéter intravenoso 20G", "unidad", "Descartables e insumos médicos", 620],
-    ["DES-005", "Equipo de venoclisis macrogotero", "unidad", "Descartables e insumos médicos", 780],
-    ["DES-006", "Máscara de oxígeno con reservorio adulto", "unidad", "Descartables e insumos médicos", 2400],
-    ["DES-007", "Tubo endotraqueal con balón 7,5", "unidad", "Descartables e insumos médicos", 3100],
-    ["DES-008", "Electrodos ECG adulto bolsa x 50", "bolsa", "Descartables e insumos médicos", 6900],
-    ["DES-009", "Gasas estériles 10x10 sobre x 10", "sobre", "Descartables e insumos médicos", 450],
-    ["DES-010", "Collar cervical adulto regulable", "unidad", "Descartables e insumos médicos", 14500],
+    ["DES-001", "Guantes de nitrilo talle M caja x 100", "caja", "Descartables y materiales", 9800],
+    ["DES-002", "Jeringa descartable 10 ml con aguja 21G", "unidad", "Descartables y materiales", 210],
+    ["DES-003", "Catéter intravenoso 18G", "unidad", "Descartables y materiales", 620],
+    ["DES-004", "Catéter intravenoso 20G", "unidad", "Descartables y materiales", 620],
+    ["DES-005", "Equipo de venoclisis macrogotero", "unidad", "Descartables y materiales", 780],
+    ["DES-006", "Máscara de oxígeno con reservorio adulto", "unidad", "Descartables y materiales", 2400],
+    ["DES-007", "Tubo endotraqueal con balón 7,5", "unidad", "Descartables y materiales", 3100],
+    ["DES-008", "Electrodos ECG adulto bolsa x 50", "bolsa", "Baterías, electrodos y accesorios", 6900],
+    ["DES-009", "Gasas estériles 10x10 sobre x 10", "sobre", "Descartables y materiales", 450],
+    ["DES-010", "Collar cervical adulto regulable", "unidad", "Descartables y materiales", 14500],
     ["OXI-001", "Recarga oxígeno medicinal tubo 1 m³", "recarga", "Oxígeno medicinal", 18000],
     ["OXI-002", "Recarga oxígeno medicinal tubo 6 m³", "recarga", "Oxígeno medicinal", 62000],
-    ["BIO-001", "Desfibrilador externo automático (DEA)", "unidad", "Equipamiento biomédico", 2950000],
-    ["BIO-002", "Monitor multiparamétrico de transporte", "unidad", "Equipamiento biomédico", 4800000],
-    ["BIO-003", "Respirador de transporte", "unidad", "Equipamiento biomédico", 9500000],
-    ["BIO-004", "Oxímetro de pulso de dedo", "unidad", "Equipamiento biomédico", 38000],
-    ["FLO-001", "Cubierta 225/75 R16 carga reforzada", "unidad", "Repuestos y servicios de flota", 265000],
-    ["FLO-002", "Pastillas de freno delanteras furgón", "juego", "Repuestos y servicios de flota", 98000],
-    ["FLO-003", "Aceite 15W40 bidón 4 l", "bidón", "Repuestos y servicios de flota", 42000],
-    ["FLO-004", "Service de 10.000 km furgón", "servicio", "Repuestos y servicios de flota", 310000],
-    ["COM-001", "Gasoil grado 3", "litro", "Combustible", 1520],
+    ["BIO-001", "Desfibrilador externo automático (DEA)", "unidad", "Compra de equipos biomédicos", 2950000],
+    ["BIO-002", "Monitor multiparamétrico de transporte", "unidad", "Compra de equipos biomédicos", 4800000],
+    ["BIO-003", "Respirador de transporte", "unidad", "Compra de equipos biomédicos", 9500000],
+    ["BIO-004", "Oxímetro de pulso de dedo", "unidad", "Compra de equipos biomédicos", 38000],
+    ["FLO-001", "Cubierta 225/75 R16 carga reforzada", "unidad", "Neumáticos", 265000],
+    ["FLO-002", "Pastillas de freno delanteras furgón", "juego", "Mantenimiento y repuestos de unidades", 98000],
+    ["FLO-003", "Aceite 15W40 bidón 4 l", "bidón", "Combustible y lubricantes", 42000],
+    ["FLO-004", "Service de 10.000 km furgón", "servicio", "Mantenimiento y repuestos de unidades", 310000],
+    ["COM-001", "Gasoil grado 3", "litro", "Combustible y lubricantes", 1520],
     ["UNI-001", "Ambo azul marino talle M", "unidad", "Uniformes", 32000],
     ["UNI-002", "Campera reflectiva alta visibilidad", "unidad", "Uniformes", 89000],
-    ["OFI-001", "Resma papel A4 75 g", "resma", "Artículos de oficina", 7900],
-    ["OFI-002", "Tóner compatible 85A", "unidad", "Artículos de oficina", 24000],
-    ["SER-001", "Mantenimiento preventivo de desfibrilador", "servicio", "Servicios técnicos", 180000],
-    ["SER-002", "Calibración de monitor multiparamétrico", "servicio", "Servicios técnicos", 150000],
+    ["OFI-001", "Resma papel A4 75 g", "resma", "Librería y cafetería", 7900],
+    ["OFI-002", "Tóner compatible 85A", "unidad", "Librería y cafetería", 24000],
+    ["SER-001", "Mantenimiento preventivo de desfibrilador", "servicio", "Mantenimiento y calibración de equipos", 180000],
+    ["SER-002", "Calibración de monitor multiparamétrico", "servicio", "Mantenimiento y calibración de equipos", 150000],
   ];
   const prod: Record<string, { id: string; descripcion: string; um: string; precio: number }> = {};
   for (const [codigo, descripcion, um, c, precio, controlado] of productosData) {
@@ -201,19 +202,19 @@ async function main() {
   type Prov = { key: string; razon: string; dni: string; tipo: "30" | "33" | "20"; iva: "RESPONSABLE_INSCRIPTO" | "MONOTRIBUTO"; estado: "APROBADO" | "POTENCIAL" | "SUSPENDIDO"; farmacia?: boolean; cats: string[]; email: string; cond: string; loc: string; docs: [string, number | null][] };
   let evaluacionesViejas = 0;
   const provData: Prov[] = [
-    { key: "andina", razon: "Droguería Andina del Cuyo S.A.", dni: "71234561", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Medicamentos", "Descartables e insumos médicos"], email: "ventas@drogueria-andina.test", cond: "30 días fecha factura", loc: "Godoy Cruz", docs: [["Habilitación ANMAT", 420], ["Seguro de responsabilidad civil", 45]] },
-    { key: "dimemsa", razon: "Distribuidora Médica Mendoza S.R.L.", dni: "71555442", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Descartables e insumos médicos", "Medicamentos"], email: "pedidos@dimemsa.test", cond: "15 días fecha factura", loc: "Ciudad de Mendoza", docs: [["Habilitación ANMAT", 25], ["Constancia de inscripción AFIP", null]] },
+    { key: "andina", razon: "Droguería Andina del Cuyo S.A.", dni: "71234561", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Medicamentos", "Descartables y materiales"], email: "ventas@drogueria-andina.test", cond: "30 días fecha factura", loc: "Godoy Cruz", docs: [["Habilitación ANMAT", 420], ["Seguro de responsabilidad civil", 45]] },
+    { key: "dimemsa", razon: "Distribuidora Médica Mendoza S.R.L.", dni: "71555442", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Descartables y materiales", "Medicamentos"], email: "pedidos@dimemsa.test", cond: "15 días fecha factura", loc: "Ciudad de Mendoza", docs: [["Habilitación ANMAT", 25], ["Constancia de inscripción AFIP", null]] },
     { key: "farmacia", razon: "Farmacia San Martín Centro S.C.S.", dni: "71888123", tipo: "33", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", farmacia: true, cats: ["Medicamentos"], email: "compras@farmaciasanmartin.test", cond: "Contado", loc: "Ciudad de Mendoza", docs: [["Habilitación Ministerio de Salud Mendoza", 300]] },
     { key: "oxicuyo", razon: "Oxígeno Cuyo S.A.", dni: "70999311", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Oxígeno medicinal"], email: "atencion@oxigenocuyo.test", cond: "30 días fecha factura", loc: "Las Heras", docs: [["Habilitación ANMAT gases medicinales", -10], ["Certificado de calidad de producto", 180]] },
-    { key: "biomed", razon: "BioMed Electromedicina S.A.", dni: "71444777", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Equipamiento biomédico", "Servicios técnicos"], email: "comercial@biomed-electro.test", cond: "50 % anticipo, saldo a 30 días", loc: "Ciudad de Mendoza", docs: [["Habilitación ANMAT productos médicos", 200]] },
-    { key: "cardiotec", razon: "Cardiotec Equipamiento Médico S.R.L.", dni: "71666001", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Equipamiento biomédico"], email: "ventas@cardiotec.test", cond: "30 días fecha factura", loc: "Córdoba", docs: [["Habilitación ANMAT productos médicos", 90]] },
-    { key: "neumaticos", razon: "Neumáticos Los Andes S.R.L.", dni: "71222333", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Repuestos y servicios de flota"], email: "ventas@neumaticoslosandes.test", cond: "30 días fecha factura", loc: "Guaymallén", docs: [] },
-    { key: "repuestos", razon: "Repuestos Furgones Mendoza S.A.", dni: "71333444", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Repuestos y servicios de flota"], email: "mostrador@repuestosfurgones.test", cond: "15 días fecha factura", loc: "Maipú", docs: [] },
-    { key: "combustibles", razon: "Combustibles del Oeste S.A.", dni: "70888999", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Combustible"], email: "flotas@combustiblesoeste.test", cond: "Cuenta corriente quincenal", loc: "Luján de Cuyo", docs: [] },
+    { key: "biomed", razon: "BioMed Electromedicina S.A.", dni: "71444777", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Compra de equipos biomédicos", "Mantenimiento y calibración de equipos"], email: "comercial@biomed-electro.test", cond: "50 % anticipo, saldo a 30 días", loc: "Ciudad de Mendoza", docs: [["Habilitación ANMAT productos médicos", 200]] },
+    { key: "cardiotec", razon: "Cardiotec Equipamiento Médico S.R.L.", dni: "71666001", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Compra de equipos biomédicos"], email: "ventas@cardiotec.test", cond: "30 días fecha factura", loc: "Córdoba", docs: [["Habilitación ANMAT productos médicos", 90]] },
+    { key: "neumaticos", razon: "Neumáticos Los Andes S.R.L.", dni: "71222333", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Neumáticos"], email: "ventas@neumaticoslosandes.test", cond: "30 días fecha factura", loc: "Guaymallén", docs: [] },
+    { key: "repuestos", razon: "Repuestos Furgones Mendoza S.A.", dni: "71333444", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Mantenimiento y repuestos de unidades"], email: "mostrador@repuestosfurgones.test", cond: "15 días fecha factura", loc: "Maipú", docs: [] },
+    { key: "combustibles", razon: "Combustibles del Oeste S.A.", dni: "70888999", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Combustible y lubricantes"], email: "flotas@combustiblesoeste.test", cond: "Cuenta corriente quincenal", loc: "Luján de Cuyo", docs: [] },
     { key: "textil", razon: "Textil Sanitaria S.R.L.", dni: "71777888", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "APROBADO", cats: ["Uniformes"], email: "ventas@textilsanitaria.test", cond: "30 días fecha factura", loc: "Buenos Aires", docs: [] },
-    { key: "libreria", razon: "Librería Comercial Godoy Cruz", dni: "28456789", tipo: "20", iva: "MONOTRIBUTO", estado: "APROBADO", cats: ["Artículos de oficina"], email: "libreriagc@correo.test", cond: "Contado", loc: "Godoy Cruz", docs: [] },
-    { key: "sbi", razon: "Servicios Biomédicos Integrales S.A.S.", dni: "71999000", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "POTENCIAL", cats: ["Servicios técnicos", "Equipamiento biomédico"], email: "contacto@sbi-biomedicos.test", cond: "30 días fecha factura", loc: "San Juan", docs: [["Habilitación ANMAT productos médicos", 365]] },
-    { key: "medsur", razon: "MedSur Insumos S.R.L.", dni: "71000111", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "SUSPENDIDO", cats: ["Descartables e insumos médicos"], email: "ventas@medsur.test", cond: "30 días fecha factura", loc: "San Rafael", docs: [["Habilitación ANMAT", -40]] },
+    { key: "libreria", razon: "Librería Comercial Godoy Cruz", dni: "28456789", tipo: "20", iva: "MONOTRIBUTO", estado: "APROBADO", cats: ["Librería y cafetería"], email: "libreriagc@correo.test", cond: "Contado", loc: "Godoy Cruz", docs: [] },
+    { key: "sbi", razon: "Servicios Biomédicos Integrales S.A.S.", dni: "71999000", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "POTENCIAL", cats: ["Mantenimiento y calibración de equipos", "Compra de equipos biomédicos"], email: "contacto@sbi-biomedicos.test", cond: "30 días fecha factura", loc: "San Juan", docs: [["Habilitación ANMAT productos médicos", 365]] },
+    { key: "medsur", razon: "MedSur Insumos S.R.L.", dni: "71000111", tipo: "30", iva: "RESPONSABLE_INSCRIPTO", estado: "SUSPENDIDO", cats: ["Descartables y materiales"], email: "ventas@medsur.test", cond: "30 días fecha factura", loc: "San Rafael", docs: [["Habilitación ANMAT", -40]] },
   ];
   const prov: Record<string, string> = {};
   for (const p of provData) {
@@ -231,7 +232,7 @@ async function main() {
     // Evaluaciones RI-12: inicial al alta y desempeño semestral. Dos aprobados sin la del último semestre, para ver la alerta.
     const idx = Object.keys(prov).length - 1;
     const anioAlta = [2009, 2015, 2018, 2003, 2020, 2022, 2018, 2012, 2010, 2019, 2023, 2026, 2021][idx] ?? 2020;
-    const critico = p.cats.some((c) => ["Medicamentos", "Descartables e insumos médicos", "Oxígeno medicinal", "Equipamiento biomédico", "Repuestos y servicios de flota", "Combustible", "Servicios técnicos"].includes(c));
+    const critico = p.cats.some((c) => ["Medicamentos", "Descartables y materiales", "Oxígeno medicinal", "Compra de equipos biomédicos", "Mantenimiento y repuestos de unidades", "Neumáticos", "Combustible y lubricantes", "Mantenimiento y calibración de equipos"].includes(c));
     await prisma.proveedor.update({ where: { id: created.id }, data: { anioAlta, esCritico: critico } });
     if (p.estado !== "POTENCIAL") {
       const ant = Math.floor((2026 - anioAlta) / 5);
@@ -296,7 +297,7 @@ async function main() {
   // 1. Borrador de la base Las Heras
   await guardarSolicitud(S.lasheras, {
     ...base, sedeId: sede.lasheras, areaId: area.Operaciones, centroCostoId: cc["CC-103"], prioridad: "NORMAL",
-    justificacion: "Reposición mensual de descartables de la base.", items: [it("DES-001", 6), it("DES-009", 40), gen("Reparación de pérdida en canilla del office de la base", "Servicios técnicos", 1, "servicio", 45000, "Canilla monocomando de la mesada; incluye cambio de flexibles si hace falta.")],
+    justificacion: "Reposición mensual de descartables de la base.", items: [it("DES-001", 6), it("DES-009", 40), gen("Reparación de pérdida en canilla del office de la base", "Mantenimiento edilicio", 1, "servicio", 45000, "Canilla monocomando de la mesada; incluye cambio de flexibles si hace falta.")],
   });
 
   // 2. En aprobación, nivel 1 (jefe de operaciones)
@@ -432,7 +433,7 @@ async function main() {
   // 11. Cerrada (artículos de oficina, recibida y cerrada)
   const s11 = await guardarSolicitud(S.gaf, {
     ...base, sedeId: sede.central, areaId: area.Administración, centroCostoId: cc["CC-400"], prioridad: "NORMAL",
-    justificacion: "Insumos de oficina para administración.", items: [it("OFI-001", 20), it("OFI-002", 2), gen("Sello automático con logo de ECI", "Artículos de oficina", 2, "unidad", 28000, "Tipo Trodat 4913, tinta azul. Texto: ECI Emergencias – Recibido – fecha.")],
+    justificacion: "Insumos de oficina para administración.", items: [it("OFI-001", 20), it("OFI-002", 2), gen("Sello automático con logo de ECI", "Librería y cafetería", 2, "unidad", 28000, "Tipo Trodat 4913, tinta azul. Texto: ECI Emergencias – Recibido – fecha.")],
   });
   await enviarSolicitud(S.gaf, s11); // la GAF es jefa de su área: aprueba el gerente de operaciones
   await aprobarTodo(s11);
