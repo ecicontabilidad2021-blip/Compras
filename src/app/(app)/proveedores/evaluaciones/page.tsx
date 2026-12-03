@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OpcionesCategoria } from "@/components/OpcionesCategoria";
 import { requireUsuario } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { PageHeader, Badge, Filtros, Empty } from "@/components/ui";
@@ -25,7 +26,7 @@ export default async function EvaluacionesProveedores({ searchParams }: { search
       />
       <Filtros limpiar="/proveedores/evaluaciones">
         <div><label className="label">Categoría</label>
-          <select className="input" name="categoria" defaultValue={sp.categoria ?? ""}><option value="">Todas</option>{categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select>
+          <select className="input" name="categoria" defaultValue={sp.categoria ?? ""}><option value="">Todas</option><OpcionesCategoria categorias={categorias} grupos /></select>
         </div>
         <div><label className="label">Semestres a mostrar</label>
           <select className="input" name="semestres" defaultValue={sp.semestres ?? "6"}>{["2", "4", "6", "10"].map((n) => <option key={n}>{n}</option>)}</select>

@@ -1,3 +1,4 @@
+import { agruparCategorias } from "./OpcionesCategoria";
 import { ActionForm, Submit } from "./forms";
 import { guardarProveedorAction } from "@/app/actions/proveedores";
 import { CONDICION_IVA, ESTADO_PROVEEDOR } from "@/lib/labels";
@@ -8,7 +9,8 @@ type P = {
   estado?: string; observaciones?: string | null; categorias?: { id: string }[]; esCritico?: boolean; anioAlta?: number | null;
 };
 
-export function ProveedorForm({ p = {}, categorias }: { p?: P; categorias: { id: string; nombre: string; esCritica?: boolean }[] }) {
+export function ProveedorForm({ p = {}, categorias }: { p?: P; categorias: { id: string; nombre: string; padreId: string | null; esCritica?: boolean }[] }) {
+  const { grupos, sueltas } = agruparCategorias(categorias);
   const sel = new Set((p.categorias ?? []).map((c) => c.id));
   return (
     <ActionForm action={guardarProveedorAction} className="card space-y-4">
@@ -34,8 +36,15 @@ export function ProveedorForm({ p = {}, categorias }: { p?: P; categorias: { id:
       </div>
       <div>
         <span className="label">Categorías que provee</span>
-        <div className="grid gap-1 sm:grid-cols-3">
-          {categorias.map((c) => <label key={c.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="categoriaId" value={c.id} defaultChecked={sel.has(c.id)} /> {c.nombre}</label>)}
+        <div className="space-y-3">
+          {[...grupos.map(({ grupo, hijas }) => ({ titulo: grupo.nombre, cats: hijas })), ...(sueltas.length ? [{ titulo: grupos.length ? "Otras" : "", cats: sueltas }] : [])].map((g) => (
+            <div key={g.titulo}>
+              {g.titulo && <p className="text-xs font-semibold text-slate-500">{g.titulo}</p>}
+              <div className="grid gap-1 sm:grid-cols-3">
+                {g.cats.map((c) => <label key={c.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="categoriaId" value={c.id} defaultChecked={sel.has(c.id)} /> {c.nombre}</label>)}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
       <div><label className="label">Observaciones</label><textarea name="observaciones" defaultValue={p.observaciones ?? ""} className="input" rows={2} /></div>

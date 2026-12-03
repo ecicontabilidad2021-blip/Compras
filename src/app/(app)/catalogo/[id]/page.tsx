@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OpcionesCategoria } from "@/components/OpcionesCategoria";
 import { notFound } from "next/navigation";
 import { requireUsuario, tieneRol } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -39,7 +40,7 @@ export default async function Producto({ params, searchParams }: { params: Promi
             </div>
             <div><label className="label">Descripción</label><input name="descripcion" defaultValue={p?.descripcion ?? desde?.descripcion} className="input" required /></div>
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="label">Categoría</label><select name="categoriaId" defaultValue={p?.categoriaId ?? desde?.categoriaId ?? undefined} className="input" required>{categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></div>
+              <div><label className="label">Categoría</label><select name="categoriaId" defaultValue={p?.categoriaId ?? desde?.categoriaId ?? undefined} className="input" required><OpcionesCategoria categorias={categorias} /></select></div>
               <div><label className="label">Controlado</label><select name="controlado" defaultValue={p?.controlado ?? "NO"} className="input">{Object.entries(CONTROLADO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
             </div>
             {nuevo && <div><label className="label">Precio de referencia (ARS, sin IVA)</label><input name="ultimoPrecio" type="number" step="any" className="input" defaultValue={desde?.moneda === "ARS" && desde.precioEstimado ? Number(desde.precioEstimado) : undefined} /></div>}

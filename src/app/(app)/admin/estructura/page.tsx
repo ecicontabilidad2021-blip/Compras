@@ -3,7 +3,8 @@ import { requireRol } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { PageHeader } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
-import { sedeAction, unidadAction, areaAction, centroCostoAction, categoriaAction } from "@/app/actions/admin";
+import { sedeAction, unidadAction, areaAction, centroCostoAction, categoriaAction, fusionarCategoriaAction } from "@/app/actions/admin";
+import { OpcionesCategoria, agruparCategorias } from "@/components/OpcionesCategoria";
 import { TIPO_SEDE, ESTADO_UNIDAD } from "@/lib/labels";
 
 const TIPOS_UNIDAD = ["UTIM", "UCM", "UMA", "CMD"];
@@ -33,6 +34,7 @@ export default async function Estructura() {
     prisma.categoria.findMany({ orderBy: { nombre: "asc" } }),
     prisma.usuario.findMany({ where: { activo: true }, orderBy: { nombre: "asc" }, select: { id: true, nombre: true } }),
   ]);
+  const { grupos, sueltas } = agruparCategorias(categorias);
   const OpUsuarios = () => usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>);
   const OpSedes = () => sedes.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>);
 
@@ -81,7 +83,7 @@ export default async function Estructura() {
     <ActionForm action={categoriaAction} mostrarOk className="grid items-center gap-2 sm:grid-cols-[2fr_1.5fr_auto_auto_auto_auto]">
       {c && <input type="hidden" name="id" value={c.id} />}
       <input name="nombre" defaultValue={c?.nombre} placeholder="Nombre" className="input" required />
-      <select name="padreId" defaultValue={c?.padreId ?? ""} className="input"><option value="">Sin categoría padre</option>{categorias.filter((x) => x.id !== c?.id).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select>
+      <select name="padreId" defaultValue={c?.padreId ?? ""} className="input"><option value="">Sin grupo (es un grupo o una suelta)</option>{categorias.filter((x) => x.id !== c?.id && !x.padreId).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select>
       <Check name="esCritica" label="Crítica" def={c?.esCritica ?? false} />
       <Check name="exigeLote" label="Lote y vencimiento" def={c?.exigeLote ?? false} />
       <Check name="esServicio" label="Servicio" def={c?.esServicio ?? false} />
@@ -98,7 +100,26 @@ export default async function Estructura() {
         <Seccion titulo="Unidades móviles" cantidad={unidades.length} ayuda="Código, patente, tipo, sede y estado. Las unidades fuera de servicio habilitan la compra crítica.">{unidades.map((x) => <FUnidad key={x.id} x={x} />)}<Nuevo><FUnidad /></Nuevo></Seccion>
         <Seccion titulo="Áreas" cantidad={areas.length} ayuda="El jefe del área aprueba en el primer nivel las solicitudes del área.">{areas.map((a) => <FArea key={a.id} a={a} />)}<Nuevo><FArea /></Nuevo></Seccion>
         <Seccion titulo="Centros de costo" cantidad={centros.length} ayuda="El responsable aprueba todas las solicitudes del centro, después del jefe de área.">{centros.map((c) => <FCentro key={c.id} c={c} />)}<Nuevo><FCentro /></Nuevo></Seccion>
-        <Seccion titulo="Categorías" cantidad={categorias.length} ayuda="Las críticas exigen al menos dos proveedores aprobados y evaluación anual. Las que llevan lote piden lote y vencimiento al recibir.">{categorias.map((c) => <FCategoria key={c.id} c={c} />)}<Nuevo><FCategoria /></Nuevo></Seccion>
+        <Seccion titulo="Categorías" cantidad={categorias.length} ayuda="Los grupos ordenan las listas y los filtros; productos, proveedores y reglas se asignan a la subcategoría, que es la que lleva las marcas. Las críticas exigen al menos dos proveedores aprobados y evaluación anual. Las que llevan lote piden lote y vencimiento al recibir.">
+          {grupos.map(({ grupo, hijas }) => (
+            <div key={grupo.id} className="space-y-2">
+              <FCategoria c={grupo} />
+              <div className="space-y-2 border-l-2 border-slate-200 pl-3">{hijas.map((c) => <FCategoria key={c.id} c={c} />)}</div>
+            </div>
+          ))}
+          {sueltas.map((c) => <FCategoria key={c.id} c={c} />)}
+          <Nuevo><FCategoria /></Nuevo>
+          <div className="border-t border-slate-200 pt-3">
+            <p className="mb-1 text-xs font-semibold text-slate-500">Fusionar categorías repetidas</p>
+            <ActionForm action={fusionarCategoriaAction} mostrarOk className="grid items-center gap-2 sm:grid-cols-[2fr_auto_2fr_auto]">
+              <select name="origenId" className="input" required defaultValue=""><option value="">Categoría que desaparece…</option><OpcionesCategoria categorias={categorias} grupos /></select>
+              <span className="text-sm text-slate-500">pasa a</span>
+              <select name="destinoId" className="input" required defaultValue=""><option value="">Categoría que queda…</option><OpcionesCategoria categorias={categorias} grupos /></select>
+              <Submit className="btn-secondary text-xs">Fusionar</Submit>
+            </ActionForm>
+            <p className="mt-1 text-xs text-slate-500">Productos, rubros de proveedores, ítems de solicitudes y reglas de aprobación de la primera pasan a la segunda, y la primera se elimina. Queda registrado en la auditoría.</p>
+          </div>
+        </Seccion>
       </div>
     </>
   );

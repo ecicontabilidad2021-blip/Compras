@@ -1,4 +1,5 @@
 // Datos para comparar las evaluaciones de los proveedores entre semestres (pantalla y Excel).
+import { idsConHijas } from "./categorias";
 import ExcelJS from "exceljs";
 import type { Calificacion, Prisma } from "@prisma/client";
 import { prisma } from "./db";
@@ -16,7 +17,7 @@ export async function comparativa(filtro: { critico?: boolean; categoriaId?: str
   const where: Prisma.ProveedorWhereInput = {
     OR: [{ estado: { not: "BAJA" } }, { evaluaciones: { some: {} } }],
     ...(filtro.critico ? { esCritico: true } : {}),
-    ...(filtro.categoriaId ? { categorias: { some: { id: filtro.categoriaId } } } : {}),
+    ...(filtro.categoriaId ? { categorias: { some: { id: { in: await idsConHijas(filtro.categoriaId) } } } } : {}),
   };
   const provs = await prisma.proveedor.findMany({ where, include: { categorias: { select: { nombre: true } }, evaluaciones: true }, orderBy: [{ esCritico: "desc" }, { razonSocial: "asc" }] });
   const set = new Set<string>([ultimoPeriodoCerrado()]);

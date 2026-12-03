@@ -1,5 +1,6 @@
 // Carga de datos reales desde una planilla Excel: plantilla, validación e importación.
 // Todo corre en una transacción: si hay un solo error, o si es "revisar sin guardar", no queda nada grabado.
+import { esAliasCategoria, nombreCategoriaVigente } from "./categoriasEstandar";
 import ExcelJS from "exceljs";
 import bcrypt from "bcryptjs";
 import type { CondicionIva, Controlado, EstadoProveedor, EstadoUnidad, Prisma, Rol, TipoSede, TipoUnidad } from "@prisma/client";
@@ -705,6 +706,8 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
   // --- Categorías ----------------------------------------------------------
   hoja = "Categorías";
   const categorias = new Map((await tx.categoria.findMany({ select: { id: true, nombre: true, exigeLote: true } })).map((c) => [norm(c.nombre), c]));
+  // Los nombres anteriores a la unificación (p. ej. «Combustibles», «TIC») se traducen al actual.
+  const buscarCat = (n: string) => categorias.get(norm(n)) ?? categorias.get(norm(nombreCategoriaVigente(n)));
   {
     const rep = repetidos();
     const padres: [FilaLeida, string, string][] = [];
@@ -713,6 +716,10 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       const [esCritica, exigeLote, esServicio] = [bool(r.v.critica), bool(r.v.lote), bool(r.v.servicio)];
       if ([esCritica, exigeLote, esServicio].includes("error")) err(r.fila, "«Crítica», «Lleva lote» y «Es servicio» tienen que ser Sí o No.");
       if (!nombre || rep(r, nombre, "La categoría") || [esCritica, exigeLote, esServicio].includes("error")) continue;
+      if (esAliasCategoria(nombre) && buscarCat(nombre)) {
+        avisos.push({ hoja, fila: r.fila, mensaje: `«${nombre}» se unificó en «${nombreCategoriaVigente(nombre)}»: se usa esa y no se vuelve a crear la anterior.` });
+        continue;
+      }
       const data = { nombre, esCritica: esCritica as boolean | undefined, exigeLote: exigeLote as boolean | undefined, esServicio: esServicio as boolean | undefined };
       const ex = categorias.get(norm(nombre));
       const c = ex ? await tx.categoria.update({ where: { id: ex.id }, data }) : await tx.categoria.create({ data });
@@ -722,7 +729,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       if (padre) padres.push([r, c.id, padre]);
     }
     for (const [r, id, padre] of padres) {
-      const p = categorias.get(norm(padre));
+      const p = buscarCat(padre);
       if (!p) err(r.fila, `La categoría padre «${padre}» no existe en la hoja Categorías.`);
       else if (p.id === id) err(r.fila, "Una categoría no puede ser padre de sí misma.");
       else await tx.categoria.update({ where: { id }, data: { padreId: p.id } });
@@ -731,7 +738,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
   if (op.reemplazar) {
     // Se restauran las reglas de aprobación; si eran de una categoría que ya no está, quedan inactivas.
     for (const r of reglasPrevias) {
-      const cat = r.categoria ? categorias.get(norm(r.categoria)) : null;
+      const cat = r.categoria ? buscarCat(r.categoria) : null;
       await tx.reglaAprobacion.create({
         data: { id: r.id, nombre: r.nombre, nivel: r.nivel, montoDesde: r.montoDesde, montoHasta: r.montoHasta, roles: r.roles, activa: r.activa && (!r.categoria || !!cat), categoriaId: cat?.id ?? null },
       });
@@ -762,7 +769,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       if (esFarmacia === "error") err(r.fila, "«Es droguería o farmacia» tiene que ser Sí o No.");
       const rubros: string[] = [];
       for (const n of txt(r.v.rubros).split(/[;\n]/).map((x) => x.trim()).filter(Boolean)) {
-        const c = categorias.get(norm(n));
+        const c = buscarCat(n);
         if (!c) err(r.fila, `El rubro «${n}» no existe en la hoja Categorías (separá los rubros con punto y coma).`);
         else rubros.push(c.id);
       }
@@ -856,7 +863,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       const codigo = obligatorio(r, "codigo", "Código").toUpperCase();
       const descripcion = obligatorio(r, "descripcion", "Descripción");
       const catTxt = obligatorio(r, "categoria", "Categoría");
-      const cat = catTxt ? categorias.get(norm(catTxt)) : undefined;
+      const cat = catTxt ? buscarCat(catTxt) : undefined;
       if (catTxt && !cat) err(r.fila, `La categoría «${catTxt}» no existe: tiene que estar escrita igual que en la hoja Categorías.`);
       const controlado = enumDe<Controlado>(CONTROLADO, r.v.controlado);
       if (controlado === "error") err(r.fila, `«Controlado» tiene que ser No, Psicotrópico o Estupefaciente.`);
