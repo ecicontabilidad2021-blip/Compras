@@ -5,8 +5,10 @@ import { requireUsuario } from "@/lib/auth";
 import { ejecutar, str, num, type Resultado } from "@/lib/actions";
 import {
   pedirCotizaciones, cargarCotizacion, descartarCotizacion, adjudicar, emitirOC, compraDirectaCritica,
-  enviarOCPorEmail, anularOC, cerrarSolicitud, type CotizacionInput,
+  enviarOCPorEmail, anularOC, cerrarSolicitud, vincularItemCatalogo, type CotizacionInput,
 } from "@/lib/compras";
+import { prisma } from "@/lib/db";
+import { qty } from "@/lib/format";
 import { generarPdfOC } from "@/lib/pdf";
 import { ErrorNegocio } from "@/lib/solicitudes";
 
@@ -102,4 +104,20 @@ export async function cerrarAction(_: Resultado, f: FormData): Promise<Resultado
   const r = await ejecutar(() => cerrarSolicitud(u, id, str(f, "motivo")), "Solicitud cerrada.");
   revalidatePath(`/solicitudes/${id}`);
   return r;
+}
+
+export async function vincularItemAction(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await requireUsuario();
+  const solicitudId = str(f, "solicitudId");
+  let msg = "Ítem vinculado al catálogo.";
+  const r = await ejecutar(async () => {
+    const codigo = str(f, "producto").split(" – ")[0].trim().toUpperCase();
+    if (!codigo) throw new ErrorNegocio("Elegí el producto del catálogo.");
+    const p = await prisma.producto.findUnique({ where: { codigo } });
+    if (!p) throw new ErrorNegocio(`No hay un producto con código ${codigo}.`);
+    const res = await vincularItemCatalogo(u, str(f, "itemId"), p.id);
+    if (res.yaRecibido > 0) msg += ` Lo ya recibido (${qty(res.yaRecibido)}) no se sumó al stock: si corresponde, ingresalo con un ajuste.`;
+  }, msg);
+  revalidatePath(`/solicitudes/${solicitudId}`);
+  return r?.error ? r : { ok: msg };
 }

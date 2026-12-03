@@ -24,12 +24,25 @@ export async function productoAction(_: Resultado, f: FormData): Promise<Resulta
       categoriaId: str(f, "categoriaId"), controlado: (str(f, "controlado") || "NO") as Controlado, activo: f.get("activo") === "on",
     };
     if (!data.codigo || !data.descripcion || !data.categoriaId) throw new ErrorNegocio("Código, descripción y categoría son obligatorios.");
+    const desdeItem = str(f, "desdeItem");
     if (id) await prisma.producto.update({ where: { id }, data });
-    else id = (await prisma.producto.create({ data: { ...data, ultimoPrecio: num(f, "ultimoPrecio") } })).id;
+    else if (desdeItem) {
+      // Alta desde un ítem genérico de una solicitud: se crea y se vincula en la misma transacción.
+      await prisma.$transaction(async (tx) => {
+        const precio = num(f, "ultimoPrecio");
+        id = (await tx.producto.create({ data: { ...data, ultimoPrecio: precio, ultimaMoneda: precio ? "ARS" : null } })).id;
+        await auditar(tx, { entidad: "Producto", entidadId: id, usuarioId: u.id, accion: "Creó el producto desde un ítem genérico de solicitud" });
+        const { vincularItemCatalogo } = await import("@/lib/compras");
+        await vincularItemCatalogo(u, desdeItem, id, tx);
+      });
+      return;
+    } else id = (await prisma.producto.create({ data: { ...data, ultimoPrecio: num(f, "ultimoPrecio") } })).id;
     await auditar(prisma, { entidad: "Producto", entidadId: id, usuarioId: u.id, accion: str(f, "id") ? "Editó el producto" : "Creó el producto" });
   }, "Producto guardado.");
   if (r?.error) return r;
   revalidatePath("/catalogo");
+  const volver = str(f, "volverA");
+  if (str(f, "desdeItem") && volver.startsWith("/solicitudes/")) redirect(volver);
   if (!str(f, "id")) redirect(`/catalogo/${id}`);
   return r;
 }

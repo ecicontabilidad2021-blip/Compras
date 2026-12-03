@@ -121,7 +121,7 @@ export default async function OrdenDetalle({ params }: { params: Promise<{ id: s
                           <td>{i.ordenItem.descripcion}</td>
                           <td className="text-right">{qty(i.cantidadRecibida)}</td>
                           <td className="text-right">{Number(i.cantidadRechazada) > 0 ? <span className="text-red-700">{qty(i.cantidadRechazada)}</span> : "—"}</td>
-                          <td>{i.lote ? `${i.lote.numero} · ${fecha(i.lote.vencimiento)}` : "—"}</td>
+                          <td>{i.lote ? `${i.lote.numero} · ${fecha(i.lote.vencimiento)}` : i.loteNumero ? `${i.loteNumero}${i.loteVencimiento ? ` · ${fecha(i.loteVencimiento)}` : ""}` : "—"}</td>
                           <td>{ESTADO_PRODUCTO[i.estadoProducto]}{i.motivoRechazo && <div className="text-xs text-slate-500">{i.motivoRechazo}</div>}</td>
                         </tr>
                       ))}

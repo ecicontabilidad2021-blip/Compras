@@ -136,6 +136,15 @@ En **Administración → Carga de datos desde Excel** (`/admin/importar`) se des
 
 El rol **Responsable de compras** tiene además las competencias de los demás roles operativos en todas las sedes: solicitante, jefe de área, gerente de operaciones, Dirección, GAF, depósito/farmacia y tesorería (no las de Administrador). En el circuito de aprobación cuenta como uno más del grupo en los niveles de **Dirección o GAF**: cualquiera de ellos puede aprobar o rechazar. Nunca decide sus propias solicitudes ni la ratificación posterior de las compras críticas, que controla justamente lo que hizo Compras. Ver `src/lib/permisos.ts`.
 
+## Ítems genéricos (productos o servicios sin código)
+
+Una solicitud puede mezclar ítems **del catálogo** con ítems **genéricos**: algo que no está codificado (un service, una reparación, un repuesto puntual). En el formulario, cada ítem tiene el selector *Del catálogo / Genérico (sin código)*; el genérico pide descripción, categoría, unidad, cantidad y precio estimado.
+
+- La **categoría** es obligatoria porque define lo mismo que en un producto de catálogo: reglas de aprobación por categoría, si es insumo crítico (sólo proveedores aprobados), proveedores sugeridos para cotizar y si la recepción exige lote y vencimiento.
+- Se cotiza, entra a la OC, se recibe y se factura igual que cualquier ítem. En la recepción, si la categoría es de servicios no se piden lote ni vencimiento; si exige lote (medicamentos, descartables), el lote queda registrado en la recepción.
+- Los genéricos **no suman al stock** (no tienen código). En los reportes de gasto aparecen con su categoría.
+- **Compras puede vincularlos al catálogo** desde la solicitud: elegir un producto existente o *Crear en el catálogo* con los datos precargados. Al vincular se actualiza el histórico de precios y lo que se reciba desde ese momento entra al stock; lo recibido antes no (queda indicado en el historial).
+
 ## Circuito de la solicitud
 
 Borrador → En aprobación → Aprobada → En cotización → Adjudicada → OC emitida → Recibida parcial → Recibida → Cerrada, con desvíos a Observada (vuelve al solicitante), Rechazada y Cancelada. Una **Crítica** salta la aprobación previa (Compra crítica en curso), permite compra directa y genera una aprobación posterior que se ratifica u objeta sin frenar la compra.

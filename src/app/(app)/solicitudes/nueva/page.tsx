@@ -13,7 +13,7 @@ export default async function NuevaSolicitud({ searchParams }: { searchParams: P
   const pedidos = (Array.isArray(sp.item) ? sp.item : sp.item ? [sp.item] : []).map((x) => x.split(":"));
   const items = pedidos.flatMap(([id, cant]) => {
     const p = o.productos.find((x) => x.id === id);
-    return p ? [{ productoId: p.id, descripcion: p.descripcion, cantidad: cant || "1", unidadMedida: p.unidadMedida, precioEstimado: p.precio?.toString() ?? "", moneda: p.moneda }] : [];
+    return p ? [{ productoId: p.id, generico: false, categoriaId: "", descripcion: p.descripcion, cantidad: cant || "1", unidadMedida: p.unidadMedida, precioEstimado: p.precio?.toString() ?? "", moneda: p.moneda }] : [];
   });
   const sedeOk = sp.sede && o.sedes.some((s) => s.id === sp.sede) ? sp.sede : o.sedes.length === 1 ? o.sedes[0].id : "";
   return (

@@ -13,7 +13,7 @@ export default async function Recibir({ params }: { params: Promise<{ id: string
   const u = await requireUsuario();
   const oc = await prisma.ordenCompra.findUnique({
     where: { id },
-    include: { proveedor: true, sedeEntrega: true, items: { include: { producto: { include: { categoria: true } } } } },
+    include: { proveedor: true, sedeEntrega: true, items: { include: { producto: { include: { categoria: true } }, solicitudItem: { include: { categoria: true } } } } },
   });
   if (!oc) notFound();
   if (!tieneRolEnSede(u, oc.sedeEntregaId, "DEPOSITO") && !tieneRol(u, "ADMIN")) return <Alerta tipo="warn">Sólo depósito/farmacia de {oc.sedeEntrega.nombre} puede recibir esta OC.</Alerta>;
@@ -31,21 +31,30 @@ export default async function Recibir({ params }: { params: Promise<{ id: string
         </div>
         {pendientes.map((i) => {
           const pend = Number(i.cantidad) - Number(i.cantidadRecibida);
-          const exige = i.producto?.categoria.exigeLote;
+          const cat = i.producto?.categoria ?? i.solicitudItem?.categoria;
+          const exige = cat?.exigeLote;
+          const servicio = cat?.esServicio && !exige;
           return (
             <div key={i.id} className="card">
               <input type="hidden" name="itemId" value={i.id} />
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <span className="font-semibold">{i.descripcion}</span>
                 <span className="text-sm text-slate-500">pendiente {qty(pend)} {i.unidadMedida}</span>
+                {!i.productoId && <Badge color="bg-amber-100 text-amber-800">Genérico{servicio ? " · servicio" : ""}</Badge>}
                 {exige && <Badge color="bg-sky-100 text-sky-800">Lote y vencimiento obligatorios</Badge>}
                 {i.producto && i.producto.controlado !== "NO" && <Badge color="bg-red-100 text-red-800">Controlado</Badge>}
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
                 <div><label className="label">Recibido</label><input name={`rec_${i.id}`} type="number" step="any" min="0" max={pend} defaultValue={pend} className="input" /></div>
                 <div><label className="label">Rechazado</label><input name={`rech_${i.id}`} type="number" step="any" min="0" defaultValue={0} className="input" /></div>
-                <div><label className="label">Lote</label><input name={`lote_${i.id}`} className="input" /></div>
-                <div><label className="label">Vencimiento</label><input name={`venc_${i.id}`} type="date" className="input" /></div>
+                {servicio ? (
+                  <div className="col-span-2 self-end pb-2 text-xs text-slate-500">Servicio: registrá lo prestado como &quot;recibido&quot;.</div>
+                ) : (
+                  <>
+                    <div><label className="label">Lote</label><input name={`lote_${i.id}`} className="input" /></div>
+                    <div><label className="label">Vencimiento</label><input name={`venc_${i.id}`} type="date" className="input" /></div>
+                  </>
+                )}
                 <div><label className="label">Estado</label>
                   <select name={`estado_${i.id}`} className="input">{Object.entries(ESTADO_PRODUCTO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
                 </div>

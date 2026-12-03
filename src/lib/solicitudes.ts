@@ -22,6 +22,8 @@ export const ESTADOS_CANCELABLES = [
 
 export type ItemInput = {
   productoId?: string | null;
+  /** Obligatoria en los ítems genéricos (sin producto); en los de catálogo se toma del producto. */
+  categoriaId?: string | null;
   descripcion: string;
   cantidad: number;
   unidadMedida: string;
@@ -47,6 +49,10 @@ function validarInput(d: SolicitudInput) {
   for (const it of d.items) {
     if (!it.descripcion.trim()) throw new ErrorNegocio("Todos los ítems necesitan descripción.");
     if (!(it.cantidad > 0)) throw new ErrorNegocio(`La cantidad de "${it.descripcion}" tiene que ser mayor a cero.`);
+    if (!it.productoId && !it.categoriaId)
+      throw new ErrorNegocio(`"${it.descripcion}" es un ítem genérico (fuera de catálogo): elegí su categoría.`);
+    if (!it.productoId && !it.unidadMedida?.trim())
+      throw new ErrorNegocio(`"${it.descripcion}": indicá la unidad de medida.`);
   }
   if (!d.justificacion.trim()) throw new ErrorNegocio("La justificación es obligatoria.");
 }
@@ -66,6 +72,12 @@ export async function guardarSolicitud(u: UsuarioSesion, d: SolicitudInput, id?:
   validarInput(d);
   if (!tieneRol(u, "SOLICITANTE", "COMPRAS", "ADMIN") && !u.roles.length) throw new ErrorNegocio("Sin permiso.");
   const { monto, tc } = await montoEnPesos(d.items);
+  const idsProd = d.items.map((i) => i.productoId).filter(Boolean) as string[];
+  const prods = new Map((await prisma.producto.findMany({ where: { id: { in: idsProd } }, select: { id: true, categoriaId: true } })).map((p) => [p.id, p]));
+  if (prods.size !== new Set(idsProd).size) throw new ErrorNegocio("Hay un producto que ya no existe en el catálogo.");
+  const idsCat = d.items.filter((i) => !i.productoId).map((i) => i.categoriaId!);
+  if (idsCat.length && (await prisma.categoria.count({ where: { id: { in: [...new Set(idsCat)] } } })) !== new Set(idsCat).size)
+    throw new ErrorNegocio("Hay una categoría inexistente.");
   return prisma.$transaction(async (tx) => {
     const data = {
       sedeId: d.sedeId,
@@ -82,6 +94,7 @@ export async function guardarSolicitud(u: UsuarioSesion, d: SolicitudInput, id?:
     };
     const items = d.items.map((i) => ({
       productoId: i.productoId || null,
+      categoriaId: i.productoId ? prods.get(i.productoId)!.categoriaId : i.categoriaId!,
       descripcion: i.descripcion.trim(),
       cantidad: i.cantidad,
       unidadMedida: i.unidadMedida || "unidad",
@@ -119,7 +132,7 @@ export async function armarCircuito(tx: Tx, solicitudId: string, monto: number, 
     where: { id: solicitudId },
     include: { area: true, centroCosto: true, items: { include: { producto: true } } },
   });
-  const categorias = new Set(s.items.map((i) => i.producto?.categoriaId).filter(Boolean) as string[]);
+  const categorias = new Set(s.items.map((i) => i.producto?.categoriaId ?? i.categoriaId).filter(Boolean) as string[]);
   const reglas = await tx.reglaAprobacion.findMany({ where: { activa: true }, orderBy: { nivel: "asc" } });
   const aplican = reglas.filter((r) => {
     const desde = Number(r.montoDesde);
