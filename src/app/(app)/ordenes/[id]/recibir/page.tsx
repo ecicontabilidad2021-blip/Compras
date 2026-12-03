@@ -16,7 +16,7 @@ export default async function Recibir({ params }: { params: Promise<{ id: string
     include: { proveedor: true, sedeEntrega: true, items: { include: { producto: { include: { categoria: true } }, solicitudItem: { include: { categoria: true } } } } },
   });
   if (!oc) notFound();
-  if (!tieneRolEnSede(u, oc.sedeEntregaId, "DEPOSITO") && !tieneRol(u, "ADMIN")) return <Alerta tipo="warn">Sólo depósito/farmacia de {oc.sedeEntrega.nombre} puede recibir esta OC.</Alerta>;
+  if (!tieneRolEnSede(u, oc.sedeEntregaId, "DEPOSITO") && !tieneRol(u, "ADMIN")) return <Alerta tipo="warn">Sólo Farmacia de {oc.sedeEntrega.nombre} puede recibir esta OC.</Alerta>;
   const pendientes = oc.items.filter((i) => Number(i.cantidad) > Number(i.cantidadRecibida));
   const hayControlados = pendientes.some((i) => i.producto && i.producto.controlado !== "NO");
   return (
@@ -24,7 +24,7 @@ export default async function Recibir({ params }: { params: Promise<{ id: string
       <PageHeader title={`Recepción · ${oc.numero}`} subtitle={`${oc.proveedor.razonSocial} · entrega en ${oc.sedeEntrega.nombre}`} />
       <ActionForm action={recibirAction} className="space-y-4">
         <input type="hidden" name="ordenId" value={oc.id} />
-        {hayControlados && <Alerta tipo="error">Hay medicamentos controlados: la recepción queda pendiente hasta que otro usuario de depósito/farmacia la valide.</Alerta>}
+        {hayControlados && <Alerta tipo="error">Hay medicamentos controlados: la recepción queda pendiente hasta que otro usuario de Farmacia la valide.</Alerta>}
         <div className="card grid gap-3 sm:grid-cols-3">
           <div><label className="label">N° de remito</label><input name="numeroRemito" className="input" placeholder="0001-00001234" /></div>
           <div className="sm:col-span-2"><label className="label">Observaciones</label><input name="observaciones" className="input" /></div>

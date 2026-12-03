@@ -31,7 +31,7 @@ export async function registrarRecepcion(
       include: { items: { include: { producto: { include: { categoria: true } }, solicitudItem: { include: { categoria: true } } } } },
     });
     if (!tieneRolEnSede(u, oc.sedeEntregaId, "DEPOSITO") && !tieneRol(u, "ADMIN"))
-      throw new ErrorNegocio("Sólo depósito/farmacia de la sede de entrega puede recibir esta OC.");
+      throw new ErrorNegocio("Sólo Farmacia de la sede de entrega puede recibir esta OC.");
     if (!["EMITIDA", "ENVIADA", "RECIBIDA_PARCIAL"].includes(oc.estado)) throw new ErrorNegocio("La OC no está pendiente de recepción.");
     const pendVal = await tx.recepcion.count({ where: { ordenId, requiereValidacion: true, validoId: null } });
     if (pendVal) throw new ErrorNegocio("Hay una recepción de controlados esperando la segunda validación.");
@@ -103,7 +103,7 @@ export async function validarRecepcion(u: UsuarioSesion, recepcionId: string) {
     const r = await tx.recepcion.findUniqueOrThrow({ where: { id: recepcionId } });
     if (!r.requiereValidacion || r.validoId) throw new ErrorNegocio("Esta recepción no espera validación.");
     if (r.recibioId === u.id) throw new ErrorNegocio("La segunda validación la tiene que hacer otro usuario.");
-    if (!tieneRolEnSede(u, r.sedeId, "DEPOSITO")) throw new ErrorNegocio("Sólo depósito/farmacia de la sede puede validar.");
+    if (!tieneRolEnSede(u, r.sedeId, "DEPOSITO")) throw new ErrorNegocio("Sólo Farmacia de la sede puede validar.");
     await tx.recepcion.update({ where: { id: recepcionId }, data: { validoId: u.id, validadaEl: new Date() } });
     await auditar(tx, { entidad: "OrdenCompra", entidadId: r.ordenId, usuarioId: u.id, accion: "Validó la recepción de controlados (segunda firma)", detalle: { recepcionId } });
     await aplicarRecepcion(tx, u, recepcionId);

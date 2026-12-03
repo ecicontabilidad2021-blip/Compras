@@ -12,7 +12,7 @@ export default async function NuevoMovimiento({ searchParams }: { searchParams: 
   const u = await requireUsuario();
   const visibles = await sedesStock(u);
   const dep = sedesDeposito(u, visibles);
-  if (!dep.length) return <Alerta tipo="warn">Sólo depósito/farmacia puede registrar movimientos de stock.</Alerta>;
+  if (!dep.length) return <Alerta tipo="warn">Sólo Farmacia puede registrar movimientos de stock.</Alerta>;
   const [todas, productos, lotes, unidades] = await Promise.all([
     prisma.sede.findMany({ where: { activa: true }, orderBy: [{ tipo: "asc" }, { nombre: "asc" }] }),
     prisma.producto.findMany({ where: { activo: true, categoria: { esServicio: false } }, include: { categoria: true }, orderBy: { codigo: "asc" } }),

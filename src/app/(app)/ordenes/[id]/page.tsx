@@ -52,7 +52,7 @@ export default async function OrdenDetalle({ params }: { params: Promise<{ id: s
         {pendienteValidar && (
           <div className="card border-red-300 bg-red-50">
             <h2 className="h2">Recepción de controlados pendiente de segunda validación</h2>
-            <p className="mb-2 text-sm">Registrada por {pendienteValidar.recibio.nombre} el {fechaHora(pendienteValidar.fecha)}. Tiene que confirmarla otro usuario de depósito/farmacia.</p>
+            <p className="mb-2 text-sm">Registrada por {pendienteValidar.recibio.nombre} el {fechaHora(pendienteValidar.fecha)}. Tiene que confirmarla otro usuario de Farmacia.</p>
             {esDeposito && pendienteValidar.recibioId !== u.id && (
               <ActionForm action={validarRecepcionAction}>
                 <input type="hidden" name="recepcionId" value={pendienteValidar.id} />

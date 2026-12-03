@@ -6,7 +6,7 @@ export const ROL: Record<string, string> = {
   GERENTE_OPERACIONES: "Gerente de operaciones",
   DIRECCION: "Dirección",
   GERENTE_AF: "Gerente de administración y finanzas",
-  DEPOSITO: "Depósito / farmacia",
+  DEPOSITO: "Farmacia",
   TESORERIA: "Administración / tesorería",
   ADMIN: "Administrador",
 };

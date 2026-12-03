@@ -405,8 +405,11 @@ function bool(c: Celda): boolean | undefined | "error" {
   return "error";
 }
 
-/** Planillas anteriores: «Solicitante» y «Jefe de área» eran dos roles y ahora son uno solo (Jefatura). */
-const ROL_ALIAS: Record<string, Rol> = { solicitante: "JEFE_AREA", "jefe de area": "JEFE_AREA", jefatura: "JEFE_AREA" };
+/** Planillas anteriores: «Solicitante» y «Jefe de área» eran dos roles y ahora son uno solo (Jefatura); «Depósito / farmacia» ahora es «Farmacia». */
+const ROL_ALIAS: Record<string, Rol> = {
+  solicitante: "JEFE_AREA", "jefe de area": "JEFE_AREA", jefatura: "JEFE_AREA",
+  "deposito / farmacia": "DEPOSITO", "deposito/farmacia": "DEPOSITO", deposito: "DEPOSITO",
+};
 function rolDe(c: Celda): Rol | null | "error" {
   if (c !== null && ROL_ALIAS[norm(String(c))]) return ROL_ALIAS[norm(String(c))];
   return enumDe<Rol>(ROL_PLANILLA, c);
