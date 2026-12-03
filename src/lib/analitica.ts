@@ -39,11 +39,11 @@ const mes = (d: Date) => isoDate(d).slice(0, 7);
 export async function gasto(f: Filtro) {
   const items = await prisma.ordenCompraItem.findMany({
     where: { orden: { estado: { not: "ANULADA" }, emitidaEl: { gte: f.desde, lte: f.hasta }, ...(f.sedeIds ? { sedeEntregaId: { in: f.sedeIds } } : {}) } },
-    include: { producto: { include: { categoria: true } }, orden: { include: { proveedor: true, sedeEntrega: true } } },
+    include: { producto: { include: { categoria: true } }, solicitudItem: { include: { categoria: true } }, orden: { include: { proveedor: true, sedeEntrega: true } } },
   });
   return items.map((i) => ({
     mes: mes(i.orden.emitidaEl),
-    categoria: i.producto?.categoria.nombre ?? "Sin catálogo",
+    categoria: (i.producto?.categoria ?? i.solicitudItem?.categoria)?.nombre ?? "Sin categoría",
     sede: i.orden.sedeEntrega.nombre,
     proveedor: i.orden.proveedor.razonSocial,
     oc: i.orden.numero,

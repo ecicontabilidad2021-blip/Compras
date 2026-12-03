@@ -7,7 +7,8 @@ type Opcion = { id: string; nombre: string };
 type Unidad = { id: string; codigo: string; sedeId: string; tipo: string; estado: string };
 type Centro = { id: string; codigo: string; nombre: string; areaId: string; sedeId: string | null };
 type Producto = { id: string; codigo: string; descripcion: string; unidadMedida: string; precio: number | null; moneda: "ARS" | "USD"; controlado: string; categoria: string };
-type Item = { productoId: string | null; descripcion: string; cantidad: string; unidadMedida: string; precioEstimado: string; moneda: "ARS" | "USD" };
+type Categoria = { id: string; nombre: string; esServicio: boolean; exigeLote: boolean };
+type Item = { productoId: string | null; generico: boolean; categoriaId: string; descripcion: string; cantidad: string; unidadMedida: string; precioEstimado: string; moneda: "ARS" | "USD" };
 
 export type SolicitudInicial = {
   id?: string;
@@ -23,14 +24,14 @@ export type SolicitudInicial = {
   items: Item[];
 };
 
-const vacio = (): Item => ({ productoId: null, descripcion: "", cantidad: "1", unidadMedida: "unidad", precioEstimado: "", moneda: "ARS" });
+const vacio = (generico = false): Item => ({ productoId: null, generico, categoriaId: "", descripcion: "", cantidad: "1", unidadMedida: "unidad", precioEstimado: "", moneda: "ARS" });
 const fmt = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(n);
 
 export function SolicitudForm({
-  action, sedes, unidades, areas, centros, productos, inicial, tipoCambio,
+  action, sedes, unidades, areas, centros, productos, categorias, inicial, tipoCambio,
 }: {
   action: (p: Resultado, f: FormData) => Promise<Resultado>;
-  sedes: Opcion[]; unidades: Unidad[]; areas: Opcion[]; centros: Centro[]; productos: Producto[];
+  sedes: Opcion[]; unidades: Unidad[]; areas: Opcion[]; centros: Centro[]; productos: Producto[]; categorias: Categoria[];
   inicial: SolicitudInicial; tipoCambio: number | null;
 }) {
   const [d, setD] = useState(inicial);
@@ -49,8 +50,16 @@ export function SolicitudForm({
     if (p) setItem(idx, { productoId: p.id, descripcion: p.descripcion, unidadMedida: p.unidadMedida, precioEstimado: p.precio?.toString() ?? "", moneda: p.moneda });
     else setItem(idx, { productoId: null, descripcion: texto });
   };
+  const cambiarModo = (idx: number, generico: boolean) =>
+    setItem(idx, generico
+      ? { generico: true, productoId: null, categoriaId: "" }
+      : { generico: false, productoId: null, categoriaId: "", descripcion: "", unidadMedida: "unidad", precioEstimado: "" });
 
-  const itemsJson = JSON.stringify(items.filter((i) => i.descripcion.trim()).map((i) => ({ ...i, precioEstimado: i.precioEstimado === "" ? null : i.precioEstimado })));
+  const itemsJson = JSON.stringify(items.filter((i) => i.descripcion.trim()).map((i) => ({
+    productoId: i.productoId, categoriaId: i.productoId ? null : i.categoriaId || null, descripcion: i.descripcion,
+    cantidad: i.cantidad, unidadMedida: i.unidadMedida, moneda: i.moneda, precioEstimado: i.precioEstimado === "" ? null : i.precioEstimado,
+  })));
+  const hayGenericos = items.some((i) => !i.productoId && i.descripcion.trim());
 
   return (
     <ActionForm action={action} className="space-y-4">
@@ -140,33 +149,57 @@ export function SolicitudForm({
         <div className="space-y-3">
           {items.map((it, idx) => (
             <div key={idx} className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-12">
-              <div className="col-span-2 sm:col-span-5">
-                <label className="label">Producto o servicio</label>
-                <input
-                  className="input" list="productos" placeholder="Buscá en el catálogo o escribí uno libre"
-                  value={it.productoId ? `${productos.find((p) => p.id === it.productoId)?.codigo} – ${it.descripcion}` : it.descripcion}
-                  onChange={(e) => elegirProducto(idx, e.target.value)}
-                />
+              <div className="col-span-2 flex flex-wrap items-center gap-1 sm:col-span-12">
+                <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 text-xs font-medium" role="group" aria-label="Tipo de ítem">
+                  <button type="button" onClick={() => cambiarModo(idx, false)} className={`px-3 py-1.5 ${!it.generico ? "bg-sky-700 text-white" : "bg-white text-slate-700"}`}>Del catálogo</button>
+                  <button type="button" onClick={() => cambiarModo(idx, true)} className={`px-3 py-1.5 ${it.generico ? "bg-amber-600 text-white" : "bg-white text-slate-700"}`}>Genérico (sin código)</button>
+                </div>
                 {it.productoId ? (
-                  <span className="text-xs text-slate-500">
-                    Catálogo · {productos.find((p) => p.id === it.productoId)?.categoria}
+                  <span className="ml-1 text-xs text-slate-500">
+                    {productos.find((p) => p.id === it.productoId)?.categoria}
                     {productos.find((p) => p.id === it.productoId)?.controlado !== "NO" && <b className="ml-1 text-red-700">Controlado</b>}
                   </span>
-                ) : it.descripcion ? <span className="text-xs text-amber-700">Ítem libre (fuera de catálogo)</span> : null}
+                ) : !it.generico && it.descripcion ? (
+                  <span className="ml-1 text-xs text-amber-700">No está en el catálogo: elegilo de la lista o pasalo a Genérico.</span>
+                ) : null}
               </div>
-              <div className="sm:col-span-2">
+              {it.generico ? (
+                <>
+                  <div className="col-span-2 sm:col-span-5">
+                    <label className="label">Producto o servicio (descripción)</label>
+                    <input className="input" placeholder="Ej.: Reparación de aire acondicionado de la base" value={it.descripcion} onChange={(e) => setItem(idx, { descripcion: e.target.value })} />
+                  </div>
+                  <div className="col-span-2 sm:col-span-7">
+                    <label className="label">Categoría</label>
+                    <select className="input" value={it.categoriaId} onChange={(e) => setItem(idx, { categoriaId: e.target.value })}>
+                      <option value="">Elegí…</option>
+                      {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.esServicio ? " (servicio)" : ""}</option>)}
+                    </select>
+                  </div>
+                </>
+              ) : (
+                <div className="col-span-2 sm:col-span-12">
+                  <label className="label">Producto del catálogo</label>
+                  <input
+                    className="input" list="productos" placeholder="Buscá por código o descripción"
+                    value={it.productoId ? `${productos.find((p) => p.id === it.productoId)?.codigo} – ${it.descripcion}` : it.descripcion}
+                    onChange={(e) => elegirProducto(idx, e.target.value)}
+                  />
+                </div>
+              )}
+              <div className="sm:col-span-3">
                 <label className="label">Cantidad</label>
                 <input className="input" type="number" min="0" step="any" value={it.cantidad} onChange={(e) => setItem(idx, { cantidad: e.target.value })} />
               </div>
-              <div className="sm:col-span-1">
+              <div className="sm:col-span-3">
                 <label className="label">Unidad</label>
-                <input className="input" value={it.unidadMedida} onChange={(e) => setItem(idx, { unidadMedida: e.target.value })} />
+                <input className="input" value={it.unidadMedida} readOnly={!!it.productoId} placeholder="unidad, caja, hora, servicio…" onChange={(e) => setItem(idx, { unidadMedida: e.target.value })} />
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label className="label">Precio unit. estimado</label>
                 <input className="input" type="number" min="0" step="any" value={it.precioEstimado} onChange={(e) => setItem(idx, { precioEstimado: e.target.value })} />
               </div>
-              <div className="sm:col-span-1">
+              <div className="sm:col-span-2">
                 <label className="label">Moneda</label>
                 <select className="input" value={it.moneda} onChange={(e) => setItem(idx, { moneda: e.target.value as "ARS" | "USD" })}>
                   <option>ARS</option><option>USD</option>
@@ -178,7 +211,11 @@ export function SolicitudForm({
             </div>
           ))}
         </div>
-        <button type="button" className="btn-secondary mt-3" onClick={() => setItems((xs) => [...xs, vacio()])}>+ Agregar ítem</button>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" className="btn-secondary" onClick={() => setItems((xs) => [...xs, vacio()])}>+ Ítem del catálogo</button>
+          <button type="button" className="btn-secondary" onClick={() => setItems((xs) => [...xs, vacio(true)])}>+ Ítem genérico (producto o servicio sin código)</button>
+        </div>
+        {hayGenericos && <p className="mt-2 text-xs text-slate-500">Los ítems genéricos se cotizan, compran, reciben y facturan igual que los del catálogo, pero no suman al stock. Compras puede vincularlos después a un producto del catálogo.</p>}
         {items.some((i) => i.moneda === "USD") && <p className="mt-2 text-xs text-slate-500">Los precios en dólares se convierten a {tipoCambio ? `$ ${tipoCambio}` : "(sin tipo de cambio cargado)"} por US$.</p>}
         {controlados && <p className="mt-2 text-sm text-red-700">Hay medicamentos controlados: después de guardar, adjuntá la receta a la solicitud (PES-03 6.3.2.6).</p>}
       </div>

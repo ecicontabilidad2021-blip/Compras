@@ -6,16 +6,17 @@ import { tipoCambioVigente } from "./parametros";
 export async function opcionesSolicitud(u: UsuarioSesion) {
   const sedesU = tieneRol(u, "SOLICITANTE", "COMPRAS", "ADMIN") ? sedesVisibles(u) : [];
   const where = sedesU ? { id: { in: sedesU } } : {};
-  const [sedes, unidades, areas, centros, productos, tc] = await Promise.all([
+  const [sedes, unidades, areas, centros, productos, categorias, tc] = await Promise.all([
     prisma.sede.findMany({ where: { activa: true, ...where }, orderBy: [{ tipo: "asc" }, { nombre: "asc" }], select: { id: true, nombre: true } }),
     prisma.unidadMovil.findMany({ orderBy: { codigo: "asc" }, select: { id: true, codigo: true, sedeId: true, tipo: true, estado: true } }),
     prisma.area.findMany({ orderBy: { nombre: "asc" }, select: { id: true, nombre: true } }),
     prisma.centroCosto.findMany({ where: { activo: true }, orderBy: { codigo: "asc" }, select: { id: true, codigo: true, nombre: true, areaId: true, sedeId: true } }),
     prisma.producto.findMany({ where: { activo: true }, orderBy: { codigo: "asc" }, include: { categoria: true } }),
+    prisma.categoria.findMany({ orderBy: { nombre: "asc" }, select: { id: true, nombre: true, esServicio: true, exigeLote: true } }),
     tipoCambioVigente(),
   ]);
   return {
-    sedes, unidades, areas, centros, tipoCambio: tc,
+    sedes, unidades, areas, centros, categorias, tipoCambio: tc,
     productos: productos.map((p) => ({
       id: p.id, codigo: p.codigo, descripcion: p.descripcion, unidadMedida: p.unidadMedida,
       precio: p.ultimoPrecio ? Number(p.ultimoPrecio) : null, moneda: (p.ultimaMoneda ?? "ARS") as "ARS" | "USD",

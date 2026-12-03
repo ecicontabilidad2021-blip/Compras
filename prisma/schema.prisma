@@ -315,6 +315,7 @@ model Categoria {
   productos         Producto[]
   proveedores       Proveedor[]       @relation("ProveedorCategorias")
   reglas            ReglaAprobacion[]
+  itemsSolicitud    SolicitudItem[]
 }
 
 model Producto {
@@ -477,6 +478,10 @@ model SolicitudItem {
   productoId      String?
   producto        Producto?         @relation(fields: [productoId], references: [id])
   descripcion     String            // copia del catálogo o texto libre
+  /// Categoría del ítem. En los de catálogo es la del producto; en los genéricos
+  /// (sin código) la elige el solicitante y define reglas de aprobación, lote, etc.
+  categoriaId     String?
+  categoria       Categoria?        @relation(fields: [categoriaId], references: [id])
   cantidad        Decimal           @db.Decimal(12, 2)
   unidadMedida    String
   precioEstimado  Decimal?          @db.Decimal(14, 2)
@@ -642,6 +647,9 @@ model RecepcionItem {
   estadoProducto    EstadoProducto @default(CONFORME)
   loteId            String?
   lote              Lote?          @relation(fields: [loteId], references: [id])
+  /// Lote y vencimiento de ítems genéricos (sin producto de catálogo, no generan Lote ni stock).
+  loteNumero        String?
+  loteVencimiento   DateTime?
 }
 
 model Lote {

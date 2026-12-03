@@ -122,11 +122,11 @@ export function totalPesos(c: { neto: Prisma.Decimal | number | null; moneda: st
 async function validarProveedorParaCompra(tx: Tx, solicitudId: string, proveedorId: string) {
   const s = await tx.solicitud.findUniqueOrThrow({
     where: { id: solicitudId },
-    include: { items: { include: { producto: { include: { categoria: true } } } } },
+    include: { items: { include: { producto: { include: { categoria: true } }, categoria: true } } },
   });
   const p = await tx.proveedor.findUniqueOrThrow({ where: { id: proveedorId } });
   if (p.estado === "SUSPENDIDO" || p.estado === "BAJA") throw new ErrorNegocio(`${p.razonSocial} está ${p.estado.toLowerCase()} en el registro.`);
-  const critica = s.items.some((i) => i.producto?.categoria.esCritica);
+  const critica = s.items.some((i) => (i.producto?.categoria ?? i.categoria)?.esCritica);
   if (critica && p.estado !== "APROBADO")
     throw new ErrorNegocio(`Hay insumos críticos: sólo se compra a proveedores aprobados en el registro, y ${p.razonSocial} está como potencial.`);
   const controlados = s.items.some((i) => i.producto && i.producto.controlado !== "NO");
@@ -355,4 +355,48 @@ export async function cerrarSolicitud(u: UsuarioSesion, solicitudId: string, mot
       estadoAnterior: s.estado, estadoNuevo: "CERRADA", detalle: motivo ? { motivo } : undefined,
     });
   });
+}
+
+// ---------------------------------------------------------------------------
+// Ítems genéricos (sin código): vincular a un producto del catálogo
+// ---------------------------------------------------------------------------
+
+/**
+ * Compras vincula un ítem genérico de una solicitud con un producto del catálogo.
+ * Se actualizan los renglones de OC vigentes y, si ya hay precio de compra, el
+ * último precio del producto y del proveedor. Lo que ya se recibió antes de vincular
+ * no se suma al stock (se informa en el historial).
+ */
+export async function vincularItemCatalogo(u: UsuarioSesion, solicitudItemId: string, productoId: string, tx0?: Tx) {
+  if (!tieneRol(u, "COMPRAS", "ADMIN")) throw new ErrorNegocio("Sólo Compras puede vincular ítems al catálogo.");
+  const run = async (tx: Tx) => {
+    const it = await tx.solicitudItem.findUniqueOrThrow({ where: { id: solicitudItemId }, include: { solicitud: true } });
+    if (it.productoId) throw new ErrorNegocio("Este ítem ya está vinculado a un producto del catálogo.");
+    if (["CANCELADA", "RECHAZADA"].includes(it.solicitud.estado)) throw new ErrorNegocio("La solicitud está cerrada sin compra.");
+    const p = await tx.producto.findUnique({ where: { id: productoId } });
+    if (!p || !p.activo) throw new ErrorNegocio("Elegí un producto activo del catálogo.");
+    await tx.solicitudItem.update({ where: { id: it.id }, data: { productoId: p.id, categoriaId: p.categoriaId } });
+    const renglones = await tx.ordenCompraItem.findMany({
+      where: { solicitudItemId: it.id, orden: { estado: { not: "ANULADA" } } },
+      include: { orden: true },
+    });
+    let yaRecibido = 0;
+    for (const r of renglones) {
+      await tx.ordenCompraItem.update({ where: { id: r.id }, data: { productoId: p.id } });
+      yaRecibido += Number(r.cantidadRecibida);
+      await tx.producto.update({ where: { id: p.id }, data: { ultimoPrecio: r.precioUnitario, ultimaMoneda: r.orden.moneda } });
+      await tx.productoProveedor.upsert({
+        where: { productoId_proveedorId: { productoId: p.id, proveedorId: r.orden.proveedorId } },
+        update: { ultimoPrecio: r.precioUnitario, moneda: r.orden.moneda, fechaPrecio: r.orden.emitidaEl },
+        create: { productoId: p.id, proveedorId: r.orden.proveedorId, ultimoPrecio: r.precioUnitario, moneda: r.orden.moneda, fechaPrecio: r.orden.emitidaEl },
+      });
+    }
+    await auditar(tx, {
+      entidad: "Solicitud", entidadId: it.solicitudId, usuarioId: u.id,
+      accion: `Vinculó el ítem genérico "${it.descripcion}" con el producto ${p.codigo} – ${p.descripcion}`,
+      detalle: { solicitudItemId: it.id, productoId: p.id, renglonesOC: renglones.length, recibidoAntes: yaRecibido },
+    });
+    return { producto: p, yaRecibido };
+  };
+  return tx0 ? run(tx0) : prisma.$transaction(run);
 }

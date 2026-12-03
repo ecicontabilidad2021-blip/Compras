@@ -14,7 +14,7 @@ import { CALIFICACION } from "@/lib/evaluacion";
 import { Adjuntos, Comentarios, Historial } from "@/components/Documento";
 import { enviarAction, decidirAction, cancelarAction } from "@/app/actions/solicitudes";
 import {
-  pedirCotizacionesAction, descartarCotizacionAction, adjudicarAction, emitirOCAction, cerrarAction,
+  pedirCotizacionesAction, descartarCotizacionAction, adjudicarAction, emitirOCAction, cerrarAction, vincularItemAction,
 } from "@/app/actions/compras";
 
 export default async function SolicitudDetalle({ params }: { params: Promise<{ id: string }> }) {
@@ -25,7 +25,7 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
     where: { id },
     include: {
       sede: true, unidad: true, area: { include: { jefe: true } }, centroCosto: true, solicitante: true,
-      items: { include: { producto: { include: { categoria: true } } } },
+      items: { include: { producto: { include: { categoria: true } }, categoria: true } },
       aprobaciones: { include: { aprobador: true }, orderBy: [{ esPosterior: "asc" }, { ronda: "asc" }, { nivel: "asc" }] },
       cotizaciones: { include: { proveedor: { include: { evaluaciones: { where: { tipo: "DESEMPENO" }, orderBy: { periodo: "desc" }, take: 1 } } }, items: true }, orderBy: { pedidaEl: "asc" } },
       ordenes: { include: { proveedor: true }, orderBy: { emitidaEl: "asc" } },
@@ -44,7 +44,13 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
   const cancelable = (ESTADOS_CANCELABLES as readonly string[]).includes(s.estado) && !s.ordenes.some((o) => o.estado !== "ANULADA") && (esDueno || esCompras);
 
   // Proveedores sugeridos: los que proveen alguna categoría de los ítems.
-  const categorias = [...new Set(s.items.map((i) => i.producto?.categoriaId).filter(Boolean) as string[])];
+  const categorias = [...new Set(s.items.map((i) => i.producto?.categoriaId ?? i.categoriaId).filter(Boolean) as string[])];
+  // Ítems genéricos que Compras puede vincular al catálogo.
+  const genericos = s.items.filter((i) => !i.productoId);
+  const puedeVincular = esCompras && genericos.length > 0 && !["CANCELADA", "RECHAZADA"].includes(s.estado);
+  const catalogo = puedeVincular
+    ? await prisma.producto.findMany({ where: { activo: true }, orderBy: { codigo: "asc" }, select: { codigo: true, descripcion: true, categoriaId: true } })
+    : [];
   const proveedores = esCompras && ["APROBADA", "COMPRA_CRITICA", "EN_COTIZACION"].includes(s.estado)
     ? await prisma.proveedor.findMany({
         where: { estado: { in: ["APROBADO", "POTENCIAL"] }, id: { notIn: s.cotizaciones.map((c) => c.proveedorId) } },
@@ -133,8 +139,9 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
                   {s.items.map((i) => (
                     <tr key={i.id}>
                       <td>
-                        {i.producto ? <span className="text-xs text-slate-500">{i.producto.codigo} · </span> : <Badge color="bg-amber-100 text-amber-800">Libre</Badge>} {i.descripcion}
+                        {i.producto ? <span className="text-xs text-slate-500">{i.producto.codigo} · </span> : <Badge color="bg-amber-100 text-amber-800">Genérico</Badge>} {i.descripcion}
                         {i.producto && i.producto.controlado !== "NO" && <Badge color="ml-1 bg-red-100 text-red-800">Controlado</Badge>}
+                        {!i.producto && i.categoria && <div className="text-xs text-slate-500">{i.categoria.nombre}{i.categoria.esServicio ? " · servicio" : ""}</div>}
                       </td>
                       <td className="text-right whitespace-nowrap">{qty(i.cantidad)} {i.unidadMedida}</td>
                       <td className="text-right whitespace-nowrap">{i.precioEstimado ? money(i.precioEstimado, i.moneda) : "—"}</td>
@@ -144,6 +151,32 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
                 </tbody>
               </table>
             </div>
+
+            {puedeVincular && (
+              <div className="card">
+                <h2 className="h2">Vincular ítems genéricos al catálogo</h2>
+                <p className="mb-3 text-sm text-slate-600">
+                  Opcional. Al vincularlo, el ítem toma el código del catálogo, actualiza el histórico de precios y lo que se reciba desde ahora entra al stock.
+                </p>
+                <datalist id="catalogo">{catalogo.map((p) => <option key={p.codigo} value={`${p.codigo} – ${p.descripcion}`} />)}</datalist>
+                <div className="space-y-3">
+                  {genericos.map((i) => (
+                    <div key={i.id} className="rounded-lg border border-slate-200 p-3">
+                      <div className="mb-2 text-sm"><b>{i.descripcion}</b> <span className="text-slate-500">· {qty(i.cantidad)} {i.unidadMedida}{i.categoria ? ` · ${i.categoria.nombre}` : ""}</span></div>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <ActionForm action={vincularItemAction} className="flex min-w-0 flex-1 flex-wrap items-end gap-2">
+                          <input type="hidden" name="solicitudId" value={s.id} />
+                          <input type="hidden" name="itemId" value={i.id} />
+                          <input name="producto" list="catalogo" className="input min-w-0 flex-1" placeholder="Buscá el producto por código o descripción" required />
+                          <Submit className="btn-secondary">Vincular</Submit>
+                        </ActionForm>
+                        <Link href={`/catalogo/nuevo?desdeItem=${i.id}`} className="btn-secondary">Crear en el catálogo</Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* ---------------- Cotizaciones ---------------- */}
             {(s.cotizaciones.length > 0 || proveedores.length > 0) && (

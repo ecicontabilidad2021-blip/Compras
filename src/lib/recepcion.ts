@@ -28,7 +28,7 @@ export async function registrarRecepcion(
   return prisma.$transaction(async (tx) => {
     const oc = await tx.ordenCompra.findUniqueOrThrow({
       where: { id: ordenId },
-      include: { items: { include: { producto: { include: { categoria: true } } } } },
+      include: { items: { include: { producto: { include: { categoria: true } }, solicitudItem: { include: { categoria: true } } } } },
     });
     if (!tieneRolEnSede(u, oc.sedeEntregaId, "DEPOSITO") && !tieneRol(u, "ADMIN"))
       throw new ErrorNegocio("Sólo depósito/farmacia de la sede de entrega puede recibir esta OC.");
@@ -53,7 +53,7 @@ export async function registrarRecepcion(
         throw new ErrorNegocio(`"${oi.descripcion}": describí la diferencia en el estado del producto.`);
 
       let loteId: string | null = null;
-      const exige = oi.producto?.categoria.exigeLote ?? false;
+      const exige = (oi.producto?.categoria ?? oi.solicitudItem?.categoria)?.exigeLote ?? false;
       if (exige && l.cantidadRecibida > 0) {
         if (!l.lote?.trim() || !l.vencimiento) throw new ErrorNegocio(`"${oi.descripcion}": el lote y el vencimiento son obligatorios.`);
         if (l.vencimiento.getTime() < Date.now()) throw new ErrorNegocio(`"${oi.descripcion}": el lote ${l.lote} está vencido (${fecha(l.vencimiento)}). Registralo como rechazo.`);
@@ -72,6 +72,8 @@ export async function registrarRecepcion(
       items.push({
         ordenItemId: oi.id, cantidadRecibida: l.cantidadRecibida, cantidadRechazada: l.cantidadRechazada,
         motivoRechazo: l.motivoRechazo?.trim() || null, estadoProducto: l.estadoProducto, loteId,
+        // Genéricos: sin producto no hay Lote ni stock, pero queda la trazabilidad en la recepción.
+        ...(!oi.productoId && l.lote?.trim() ? { loteNumero: l.lote.trim(), loteVencimiento: l.vencimiento } : {}),
       });
     }
 
