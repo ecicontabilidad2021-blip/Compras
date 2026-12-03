@@ -25,6 +25,7 @@ export type ItemInput = {
   /** Obligatoria en los ítems genéricos (sin producto); en los de catálogo se toma del producto. */
   categoriaId?: string | null;
   descripcion: string;
+  detalle?: string | null;
   cantidad: number;
   unidadMedida: string;
   precioEstimado?: number | null;
@@ -96,6 +97,7 @@ export async function guardarSolicitud(u: UsuarioSesion, d: SolicitudInput, id?:
       productoId: i.productoId || null,
       categoriaId: i.productoId ? prods.get(i.productoId)!.categoriaId : i.categoriaId!,
       descripcion: i.descripcion.trim(),
+      detalle: i.detalle?.trim() || null,
       cantidad: i.cantidad,
       unidadMedida: i.unidadMedida || "unidad",
       precioEstimado: i.precioEstimado ?? null,

@@ -143,6 +143,7 @@ Una solicitud puede mezclar ítems **del catálogo** con ítems **genéricos**: 
 - La **categoría** es obligatoria porque define lo mismo que en un producto de catálogo: reglas de aprobación por categoría, si es insumo crítico (sólo proveedores aprobados), proveedores sugeridos para cotizar y si la recepción exige lote y vencimiento.
 - Se cotiza, entra a la OC, se recibe y se factura igual que cualquier ítem. En la recepción, si la categoría es de servicios no se piden lote ni vencimiento; si exige lote (medicamentos, descartables), el lote queda registrado en la recepción.
 - Los genéricos **no suman al stock** (no tienen código). En los reportes de gasto aparecen con su categoría.
+- Cualquier ítem (genérico o de catálogo) admite un **detalle / especificaciones** opcional: marca, medida, modelo, alcance del servicio. Se ve en la solicitud, el pedido de cotización por email, la carga de precios, la OC y su PDF, y la recepción.
 - **Compras puede vincularlos al catálogo** desde la solicitud: elegir un producto existente o *Crear en el catálogo* con los datos precargados. Al vincular se actualiza el histórico de precios y lo que se reciba desde ese momento entra al stock; lo recibido antes no (queda indicado en el historial).
 
 ## Circuito de la solicitud

@@ -141,6 +141,7 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
                       <td>
                         {i.producto ? <span className="text-xs text-slate-500">{i.producto.codigo} · </span> : <Badge color="bg-amber-100 text-amber-800">Genérico</Badge>} {i.descripcion}
                         {i.producto && i.producto.controlado !== "NO" && <Badge color="ml-1 bg-red-100 text-red-800">Controlado</Badge>}
+                        {i.detalle && <div className="whitespace-pre-wrap text-xs text-slate-600">{i.detalle}</div>}
                         {!i.producto && i.categoria && <div className="text-xs text-slate-500">{i.categoria.nombre}{i.categoria.esServicio ? " · servicio" : ""}</div>}
                       </td>
                       <td className="text-right whitespace-nowrap">{qty(i.cantidad)} {i.unidadMedida}</td>

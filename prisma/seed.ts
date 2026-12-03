@@ -266,8 +266,8 @@ async function main() {
     precioEstimado: prod[codigo].precio, moneda: "ARS",
   });
   // Ítem genérico: producto o servicio sin código en el catálogo.
-  const gen = (descripcion: string, categoria: string, cantidad: number, unidadMedida: string, precioEstimado: number): ItemInput => ({
-    productoId: null, categoriaId: cat[categoria], descripcion, cantidad, unidadMedida, precioEstimado, moneda: "ARS",
+  const gen = (descripcion: string, categoria: string, cantidad: number, unidadMedida: string, precioEstimado: number, detalle?: string): ItemInput => ({
+    productoId: null, categoriaId: cat[categoria], descripcion, detalle, cantidad, unidadMedida, precioEstimado, moneda: "ARS",
   });
   const base = { origen: "PROGRAMADA" as const, fechaNecesaria: enDias(10) };
   const S = {
@@ -296,7 +296,7 @@ async function main() {
   // 1. Borrador de la base Las Heras
   await guardarSolicitud(S.lasheras, {
     ...base, sedeId: sede.lasheras, areaId: area.Operaciones, centroCostoId: cc["CC-103"], prioridad: "NORMAL",
-    justificacion: "Reposición mensual de descartables de la base.", items: [it("DES-001", 6), it("DES-009", 40), gen("Reparación de pérdida en canilla del office de la base", "Servicios técnicos", 1, "servicio", 45000)],
+    justificacion: "Reposición mensual de descartables de la base.", items: [it("DES-001", 6), it("DES-009", 40), gen("Reparación de pérdida en canilla del office de la base", "Servicios técnicos", 1, "servicio", 45000, "Canilla monocomando de la mesada; incluye cambio de flexibles si hace falta.")],
   });
 
   // 2. En aprobación, nivel 1 (jefe de operaciones)
@@ -432,7 +432,7 @@ async function main() {
   // 11. Cerrada (artículos de oficina, recibida y cerrada)
   const s11 = await guardarSolicitud(S.gaf, {
     ...base, sedeId: sede.central, areaId: area.Administración, centroCostoId: cc["CC-400"], prioridad: "NORMAL",
-    justificacion: "Insumos de oficina para administración.", items: [it("OFI-001", 20), it("OFI-002", 2), gen("Sello automático con logo de ECI", "Artículos de oficina", 2, "unidad", 28000)],
+    justificacion: "Insumos de oficina para administración.", items: [it("OFI-001", 20), it("OFI-002", 2), gen("Sello automático con logo de ECI", "Artículos de oficina", 2, "unidad", 28000, "Tipo Trodat 4913, tinta azul. Texto: ECI Emergencias – Recibido – fecha.")],
   });
   await enviarSolicitud(S.gaf, s11); // la GAF es jefa de su área: aprueba el gerente de operaciones
   await aprobarTodo(s11);

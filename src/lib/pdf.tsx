@@ -70,7 +70,7 @@ export async function generarPdfOC(ordenId: string): Promise<Buffer> {
         </View>
         {oc.items.map((i) => (
           <View key={i.id} style={st.row} wrap={false}>
-            <Text style={[st.td, col.desc]}>{i.descripcion}</Text>
+            <Text style={[st.td, col.desc]}>{i.descripcion}{i.detalle ? `\n${i.detalle}` : ""}</Text>
             <Text style={[st.td, col.cant]}>{qty(i.cantidad)} {i.unidadMedida}</Text>
             <Text style={[st.td, col.pu]}>{money(i.precioUnitario, m)}</Text>
             <Text style={[st.td, col.iva]}>{qty(i.alicuotaIva)}</Text>

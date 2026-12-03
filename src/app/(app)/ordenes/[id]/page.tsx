@@ -84,7 +84,7 @@ export default async function OrdenDetalle({ params }: { params: Promise<{ id: s
                     const completo = Number(i.cantidadRecibida) >= Number(i.cantidad);
                     return (
                       <tr key={i.id}>
-                        <td>{i.descripcion}</td>
+                        <td>{i.descripcion}{i.detalle && <div className="whitespace-pre-wrap text-xs text-slate-500">{i.detalle}</div>}</td>
                         <td className="text-right whitespace-nowrap">{qty(i.cantidad)} {i.unidadMedida}</td>
                         <td className={`text-right ${completo ? "text-emerald-700" : Number(i.cantidadRecibida) > 0 ? "text-amber-700" : ""}`}>{qty(i.cantidadRecibida)}</td>
                         <td className="text-right whitespace-nowrap">{money(i.precioUnitario, oc.moneda)}</td>

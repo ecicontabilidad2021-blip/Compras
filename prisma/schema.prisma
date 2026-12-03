@@ -478,6 +478,8 @@ model SolicitudItem {
   productoId      String?
   producto        Producto?         @relation(fields: [productoId], references: [id])
   descripcion     String            // copia del catálogo o texto libre
+  /// Detalle o especificaciones opcionales (marca, medida, modelo, alcance del servicio…).
+  detalle         String?
   /// Categoría del ítem. En los de catálogo es la del producto; en los genéricos
   /// (sin código) la elige el solicitante y define reglas de aprobación, lote, etc.
   categoriaId     String?
@@ -602,6 +604,7 @@ model OrdenCompraItem {
   productoId      String?
   producto        Producto?       @relation(fields: [productoId], references: [id])
   descripcion     String
+  detalle         String?         // copiado de la solicitud al emitir la OC
   unidadMedida    String
   cantidad        Decimal         @db.Decimal(12, 2)
   precioUnitario  Decimal         @db.Decimal(14, 2)
