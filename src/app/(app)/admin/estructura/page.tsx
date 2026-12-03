@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 import { sedeAction, unidadAction, areaAction, centroCostoAction, categoriaAction, fusionarCategoriaAction } from "@/app/actions/admin";
 import { OpcionesCategoria, agruparCategorias } from "@/components/OpcionesCategoria";
-import { TIPO_SEDE, ESTADO_UNIDAD } from "@/lib/labels";
+import { TIPO_SEDE, ESTADO_UNIDAD, GERENCIA_AREA } from "@/lib/labels";
 
 const TIPOS_UNIDAD = ["UTIM", "UCM", "UMA", "CMD"];
 
@@ -60,10 +60,11 @@ export default async function Estructura() {
     </ActionForm>
   );
   const FArea = ({ a }: { a?: (typeof areas)[number] }) => (
-    <ActionForm action={areaAction} mostrarOk className="grid items-center gap-2 sm:grid-cols-[2fr_2fr_auto]">
+    <ActionForm action={areaAction} mostrarOk className="grid items-center gap-2 sm:grid-cols-[2fr_2fr_2fr_auto]">
       {a && <input type="hidden" name="id" value={a.id} />}
       <input name="nombre" defaultValue={a?.nombre} placeholder="Nombre del área" className="input" required />
-      <select name="jefeId" defaultValue={a?.jefeId ?? ""} className="input"><option value="">Sin jefe (aprueba el gerente de operaciones)</option><OpUsuarios /></select>
+      <select name="jefeId" defaultValue={a?.jefeId ?? ""} className="input"><option value="">Sin jefe (aprueba la gerencia del área)</option><OpUsuarios /></select>
+      <select name="gerencia" defaultValue={a?.gerencia ?? "GERENTE_OPERACIONES"} className="input" aria-label="Gerencia de la que depende">{Object.entries(GERENCIA_AREA).map(([k, v]) => <option key={k} value={k}>Depende de {v}</option>)}</select>
       <Submit className="btn-secondary text-xs">{a ? "Guardar" : "Agregar"}</Submit>
     </ActionForm>
   );
@@ -98,7 +99,7 @@ export default async function Estructura() {
         <p className="text-sm text-slate-600">Tocá cada sección para abrirla, cambiá lo que necesites y tocá Guardar en esa fila. Para dejar de usar algo, desmarcá Activa/Activo en vez de borrarlo: así se conserva el historial.</p>
         <Seccion titulo="Sedes" cantidad={sedes.length} ayuda="Casa Central y bases.">{sedes.map((s) => <FSede key={s.id} s={s} />)}<Nuevo><FSede /></Nuevo></Seccion>
         <Seccion titulo="Unidades móviles" cantidad={unidades.length} ayuda="Código, patente, tipo, sede y estado. Las unidades fuera de servicio habilitan la compra crítica.">{unidades.map((x) => <FUnidad key={x.id} x={x} />)}<Nuevo><FUnidad /></Nuevo></Seccion>
-        <Seccion titulo="Áreas" cantidad={areas.length} ayuda="El jefe del área aprueba en el primer nivel las solicitudes del área.">{areas.map((a) => <FArea key={a.id} a={a} />)}<Nuevo><FArea /></Nuevo></Seccion>
+        <Seccion titulo="Áreas" cantidad={areas.length} ayuda="El jefe del área aprueba en el primer nivel las solicitudes del área. Desde $500.000 aprueba la gerencia de la que depende el área.">{areas.map((a) => <FArea key={a.id} a={a} />)}<Nuevo><FArea /></Nuevo></Seccion>
         <Seccion titulo="Centros de costo" cantidad={centros.length} ayuda="El responsable aprueba todas las solicitudes del centro, después del jefe de área.">{centros.map((c) => <FCentro key={c.id} c={c} />)}<Nuevo><FCentro /></Nuevo></Seccion>
         <Seccion titulo="Categorías" cantidad={categorias.length} ayuda="Los grupos ordenan las listas y los filtros; productos, proveedores y reglas se asignan a la subcategoría, que es la que lleva las marcas. Las críticas exigen al menos dos proveedores aprobados y evaluación anual. Las que llevan lote piden lote y vencimiento al recibir.">
           {grupos.map(({ grupo, hijas }) => (

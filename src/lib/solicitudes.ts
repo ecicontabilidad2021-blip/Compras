@@ -7,6 +7,7 @@ import { numeroSolicitud } from "./secuencia";
 import { tipoCambioVigente } from "./parametros";
 import type { UsuarioSesion } from "./permisos";
 import { ROLES_SOLICITANTES, rolesQueDeciden, tieneRol } from "./permisos";
+import { GERENCIA_AREA, ROL } from "./labels";
 
 type Tx = Prisma.TransactionClient;
 
@@ -145,11 +146,19 @@ export async function armarCircuito(tx: Tx, solicitudId: string, monto: number, 
   });
   if (!aplican.length) throw new ErrorNegocio("No hay reglas de aprobación configuradas para este monto.");
 
+  // Gerencia de la que depende el área: reemplaza al gerente de operaciones en las reglas y como reemplazo del jefe.
+  const gerencia: Rol = s.area.gerencia;
   const creadas: Aprobacion[] = [];
   for (const r of aplican) {
     let roles: Rol[] = r.roles;
     let aprobadorId: string | null = null;
     let nombre = r.nombre;
+    if (roles.includes("GERENTE_OPERACIONES") && gerencia !== "GERENTE_OPERACIONES") {
+      // Si otro nivel que también aplica ya incluye a esa gerencia (p. ej. Dirección o GAF arriba de $2.000.000), no se repite.
+      if (aplican.some((o) => o !== r && o.roles.includes(gerencia))) continue;
+      roles = roles.map((x) => (x === "GERENTE_OPERACIONES" ? gerencia : x));
+      nombre = `${r.nombre} (el área depende de ${GERENCIA_AREA[gerencia]})`;
+    }
     if (roles.includes("RESPONSABLE_CC")) {
       const resp = s.centroCosto.responsableId;
       if (resp && resp !== s.solicitanteId) {
@@ -164,9 +173,11 @@ export async function armarCircuito(tx: Tx, solicitudId: string, monto: number, 
       if (jefe && jefe !== s.solicitanteId) {
         aprobadorId = jefe;
       } else {
-        // El jefe de área es el propio solicitante (o no hay jefe): aprueba el nivel superior.
-        roles = ["GERENTE_OPERACIONES"];
-        nombre = `${r.nombre} (reemplazo: gerente de operaciones)`;
+        // El jefe de área es el propio solicitante (o no hay jefe): aprueba la gerencia de la que depende el área,
+        // salvo que esa gerencia ya apruebe en otro nivel que también aplica (Dirección o GAF arriba de $2.000.000).
+        if (gerencia !== "GERENTE_OPERACIONES" && aplican.some((o) => o !== r && o.roles.includes(gerencia))) continue;
+        roles = [gerencia];
+        nombre = `${r.nombre} (reemplazo: ${ROL[gerencia].toLowerCase()})`;
       }
     }
     // Nadie aprueba dos veces la misma solicitud: si este nivel lo decidiría exactamente la misma persona

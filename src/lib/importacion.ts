@@ -7,7 +7,7 @@ import type { CondicionIva, Controlado, EstadoProveedor, EstadoUnidad, Prisma, R
 import { prisma } from "./db";
 import { auditar } from "./auditoria";
 import { mover } from "./stock";
-import { CONDICION_IVA, CONTROLADO, ESTADO_PROVEEDOR, ESTADO_UNIDAD, ROL, TIPO_SEDE } from "./labels";
+import { CONDICION_IVA, CONTROLADO, ESTADO_PROVEEDOR, ESTADO_UNIDAD, GERENCIA_AREA, ROL, TIPO_SEDE } from "./labels";
 import { isoDate } from "./format";
 import { CRITERIOS_DESEMPENO, CRITERIOS_INICIAL, calificacionDesempeno, calificacionInicial, periodoValido, sumar } from "./evaluacion";
 
@@ -70,10 +70,11 @@ export const HOJAS: Hoja[] = [
   },
   {
     nombre: "Áreas",
-    para: "Áreas de la empresa. El jefe aprueba en el primer nivel las solicitudes del área.",
+    para: "Áreas de la empresa. El jefe aprueba en el primer nivel las solicitudes del área; la gerencia de la que depende aprueba desde $500.000.",
     cols: [
       { key: "nombre", header: "Nombre", req: true, ancho: 26, ayuda: "Ej.: Operaciones" },
-      { key: "jefe", header: "Email del jefe", ancho: 30, ref: ref("Usuarios", "B"), ayuda: "Email de la hoja Usuarios. Vacío = aprueba el gerente de operaciones" },
+      { key: "jefe", header: "Email del jefe", ancho: 30, ref: ref("Usuarios", "B"), ayuda: "Email de la hoja Usuarios. Vacío = aprueba la gerencia del área" },
+      { key: "gerencia", header: "Gerencia", ancho: 26, lista: Object.values(GERENCIA_AREA), ayuda: "De qué gerencia depende: aprueba desde $500.000. Vacío = Operaciones (o la que ya tenía)" },
     ],
   },
   {
@@ -265,7 +266,7 @@ async function datosActuales(): Promise<Record<string, Fila[]>> {
     Unidades: unidades.map((u) => ({ codigo: u.codigo, patente: u.dominio, tipo: u.tipo, sede: u.sede.nombre, estado: ESTADO_UNIDAD[u.estado] })),
     Usuarios: usuarios.map((u) => ({ nombre: u.nombre, email: u.email, cargo: u.cargo, contrasena: null, activo: siNo(u.activo) })),
     Roles: usuarios.flatMap((u) => u.roles.filter((r) => r.rol !== "RESPONSABLE_CC").map((r) => ({ email: u.email, rol: ROL[r.rol], sede: r.sede?.nombre ?? null }))),
-    Áreas: areas.map((a) => ({ nombre: a.nombre, jefe: a.jefe?.email ?? null })),
+    Áreas: areas.map((a) => ({ nombre: a.nombre, jefe: a.jefe?.email ?? null, gerencia: GERENCIA_AREA[a.gerencia] ?? null })),
     "Centros de costo": ccs.map((c) => ({ codigo: c.codigo, nombre: c.nombre, area: c.area.nombre, sede: c.sede?.nombre ?? null, responsable: c.responsable?.email ?? null, activo: siNo(c.activo) })),
     Categorías: cats.map((c) => ({ nombre: c.nombre, padre: c.padre?.nombre ?? null, critica: siNo(c.esCritica), lote: siNo(c.exigeLote), servicio: siNo(c.esServicio) })),
     Proveedores: provs.map((p) => ({
@@ -408,6 +409,17 @@ const ROL_ALIAS: Record<string, Rol> = { solicitante: "JEFE_AREA", "jefe de area
 function rolDe(c: Celda): Rol | null | "error" {
   if (c !== null && ROL_ALIAS[norm(String(c))]) return ROL_ALIAS[norm(String(c))];
   return enumDe<Rol>(ROL_PLANILLA, c);
+}
+
+/** Gerencia de un área: acepta el texto de la lista y los nombres habituales de cada gerencia. */
+const GERENCIA_ALIAS: Record<string, Rol> = {
+  "gerente de operaciones": "GERENTE_OPERACIONES", "gerencia de operaciones": "GERENTE_OPERACIONES",
+  gaf: "GERENTE_AF", "gerente de administracion y finanzas": "GERENTE_AF", "gerencia de administracion y finanzas": "GERENTE_AF", administracion: "GERENTE_AF",
+  "gerencia general": "DIRECCION", "gerente general": "DIRECCION",
+};
+function gerenciaDe(c: Celda): Rol | null | "error" {
+  if (c !== null && GERENCIA_ALIAS[norm(String(c))]) return GERENCIA_ALIAS[norm(String(c))];
+  return enumDe<Rol>(GERENCIA_AREA, c);
 }
 
 function enumDe<T extends string>(mapa: Record<string, string>, c: Celda): T | null | "error" {
@@ -678,10 +690,13 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
     for (const r of datos[hoja]) {
       const nombre = obligatorio(r, "nombre", "Nombre");
       const jefeId = usuarioDe(r, "jefe", "Jefe");
-      if (!nombre || rep(r, nombre, "El área") || jefeId === "error") continue;
+      const gerencia = gerenciaDe(r.v.gerencia);
+      if (gerencia === "error") err(r.fila, `Gerencia «${txt(r.v.gerencia)}» no válida: elegila de la lista.`);
+      if (!nombre || rep(r, nombre, "El área") || jefeId === "error" || gerencia === "error") continue;
       const id = areas.get(norm(nombre));
-      if (id) await tx.area.update({ where: { id }, data: { nombre, jefeId } });
-      else areas.set(norm(nombre), (await tx.area.create({ data: { nombre, jefeId } })).id);
+      const g = gerencia ? { gerencia } : {}; // vacía = no se cambia (nueva: Operaciones)
+      if (id) await tx.area.update({ where: { id }, data: { nombre, jefeId, ...g } });
+      else areas.set(norm(nombre), (await tx.area.create({ data: { nombre, jefeId, ...g } })).id);
       cuenta(!id);
     }
   }

@@ -102,10 +102,11 @@ async function main() {
 
   // --- Áreas y centros de costo -------------------------------------------
   const areasData = [
-    ["Operaciones", "jefeops"], ["Farmacia", "coordmed"], ["Movilidad", "flota"], ["Administración", "gaf"], ["Dirección médica", "coordmed"],
+    ["Operaciones", "jefeops", "GERENTE_OPERACIONES"], ["Farmacia", "coordmed", "GERENTE_OPERACIONES"], ["Movilidad", "flota", "GERENTE_OPERACIONES"],
+    ["Administración", "gaf", "GERENTE_AF"], ["Dirección médica", "coordmed", "DIRECCION"],
   ] as const;
   const area: Record<string, string> = {};
-  for (const [nombre, jefe] of areasData) area[nombre] = (await prisma.area.create({ data: { nombre, jefeId: user[jefe] } })).id;
+  for (const [nombre, jefe, gerencia] of areasData) area[nombre] = (await prisma.area.create({ data: { nombre, jefeId: user[jefe], gerencia } })).id;
   const ccData = [
     ["CC-100", "Operaciones – Casa Central", "Operaciones", "central"],
     ["CC-101", "Operaciones – Base Godoy Cruz", "Operaciones", "godoy"],
@@ -142,7 +143,7 @@ async function main() {
     data: [
       { nombre: "Jefe de área", nivel: 1, montoDesde: 0, montoHasta: null, roles: ["JEFE_AREA"] },
       { id: "regla_responsable_cc", nombre: "Responsable del centro de costo", nivel: 2, montoDesde: 0, montoHasta: null, roles: ["RESPONSABLE_CC"] },
-      { nombre: "Gerente de operaciones", nivel: 3, montoDesde: 500000, montoHasta: null, roles: ["GERENTE_OPERACIONES"] },
+      { nombre: "Gerencia del área", nivel: 3, montoDesde: 500000, montoHasta: null, roles: ["GERENTE_OPERACIONES"] },
       { nombre: "Dirección o gerencia de administración y finanzas", nivel: 4, montoDesde: 2000000, montoHasta: null, roles: ["DIRECCION", "GERENTE_AF"] },
     ],
   });

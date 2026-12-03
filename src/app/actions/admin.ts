@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 import type { Controlado, EstadoUnidad, Rol, TipoSede, TipoUnidad } from "@prisma/client";
+import { GERENCIA_AREA } from "@/lib/labels";
 import { requireUsuario, tieneRol, type UsuarioSesion } from "@/lib/auth";
 import { ejecutar, str, num, type Resultado } from "@/lib/actions";
 import { prisma } from "@/lib/db";
@@ -178,10 +179,12 @@ export async function unidadAction(_: Resultado, f: FormData): Promise<Resultado
 
 export async function areaAction(_: Resultado, f: FormData): Promise<Resultado> {
   return guardarEstructura(f, "Area", async (_u, id) => {
-    const data = { nombre: str(f, "nombre"), jefeId: str(f, "jefeId") || null };
+    const gerencia = (str(f, "gerencia") || "GERENTE_OPERACIONES") as Rol;
+    if (!(gerencia in GERENCIA_AREA)) throw new ErrorNegocio("Gerencia no válida.");
+    const data = { nombre: str(f, "nombre"), jefeId: str(f, "jefeId") || null, gerencia };
     if (!data.nombre) throw new ErrorNegocio("El nombre es obligatorio.");
     return (id ? await prisma.area.update({ where: { id }, data }) : await prisma.area.create({ data })).id;
-  }, "Área guardada. El jefe rige para las solicitudes que se envíen desde ahora.");
+  }, "Área guardada. El jefe y la gerencia rigen para las solicitudes que se envíen desde ahora.");
 }
 
 export async function centroCostoAction(_: Resultado, f: FormData): Promise<Resultado> {
