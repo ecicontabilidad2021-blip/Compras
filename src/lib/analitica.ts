@@ -3,7 +3,7 @@ import { prisma } from "./db";
 import { tieneRol, sedesVisibles, type UsuarioSesion } from "./permisos";
 import { CONTROLADO, ESTADO_CONTROL, ESTADO_OC, ESTADO_PAGO, ESTADO_SOLICITUD, ORIGEN, PRIORIDAD, TIPO_MOVIMIENTO } from "./labels";
 import { cuitFmt, isoDate, parseDate } from "./format";
-import { tipoCambioVigente } from "./parametros";
+import { facturacionActiva, tipoCambioVigente } from "./parametros";
 import { evaluacionesVencidas, criticasSinRespaldo } from "./pes03";
 import { lotesPorVencer, rangoVencimiento, sugerenciasReposicion } from "./stock";
 
@@ -87,6 +87,7 @@ export async function solicitudesAbiertasPorEstado(f: Filtro) {
  * envío → aprobación → OC → primera recepción → factura → pago.
  */
 export async function tiemposPorEtapa(f: Filtro) {
+  const conFacturas = await facturacionActiva();
   const sols = await prisma.solicitud.findMany({
     where: { enviadaEl: { gte: f.desde, lte: f.hasta }, ...(f.sedeIds ? { sedeId: { in: f.sedeIds } } : {}) },
     select: {
@@ -113,7 +114,9 @@ export async function tiemposPorEtapa(f: Filtro) {
       if (a && b && b >= a) { acc[i].suma += (b.getTime() - a.getTime()) / DIA; acc[i].n++; }
     });
   }
-  return etapas.map((e, i) => ({ etapa: e.etapa, dias: acc[i].n ? acc[i].suma / acc[i].n : null, casos: acc[i].n }));
+  const filas = etapas.map((e, i) => ({ etapa: e.etapa, dias: acc[i].n ? acc[i].suma / acc[i].n : null, casos: acc[i].n }));
+  // Sin el módulo de facturas y pagos, el circuito termina en la recepción.
+  return conFacturas ? filas : filas.filter((x) => x.etapa !== "Facturación" && x.etapa !== "Pago");
 }
 
 export async function urgentesVsProgramadas(f: Filtro) {
@@ -139,12 +142,15 @@ export async function urgentesVsProgramadas(f: Filtro) {
 
 export async function alertas(u: UsuarioSesion, sedeIds: string[] | null) {
   const hoy = new Date();
+  const conFacturas = await facturacionActiva();
   const [reponer, porVencer, docs, pagosVencidos, conDif, objetadas, aEvaluar, sinRespaldo] = await Promise.all([
     sugerenciasReposicion(sedeIds),
     lotesPorVencer(sedeIds, 30),
     prisma.documentoProveedor.count({ where: { venceEl: { lte: new Date(Date.now() + 30 * DIA) }, proveedor: { estado: { in: ["APROBADO", "POTENCIAL"] } } } }),
-    prisma.factura.aggregate({ where: { estadoPago: { in: ["PENDIENTE", "PROGRAMADA"] }, fechaEstimadaPago: { lt: hoy } }, _count: true, _sum: { total: true } }),
-    prisma.factura.count({ where: { estadoControl: "CON_DIFERENCIAS", estadoPago: { not: "ANULADA" } } }),
+    conFacturas
+      ? prisma.factura.aggregate({ where: { estadoPago: { in: ["PENDIENTE", "PROGRAMADA"] }, fechaEstimadaPago: { lt: hoy } }, _count: true, _sum: { total: true } })
+      : { _count: 0, _sum: { total: 0 } },
+    conFacturas ? prisma.factura.count({ where: { estadoControl: "CON_DIFERENCIAS", estadoPago: { not: "ANULADA" } } }) : 0,
     prisma.solicitud.count({ where: { estadoPosterior: "OBJETADA" } }),
     evaluacionesVencidas(),
     criticasSinRespaldo(),
@@ -155,8 +161,12 @@ export async function alertas(u: UsuarioSesion, sedeIds: string[] | null) {
     { texto: "Lotes vencidos con saldo", n: vencidos, href: "/stock/vencimientos", grave: true },
     { texto: "Lotes que vencen en 30 días", n: porVencer.length - vencidos, href: "/stock/vencimientos", grave: false },
     { texto: "Documentos de proveedores vencidos o por vencer", n: docs, href: "/proveedores", grave: false },
-    { texto: "Facturas con pago vencido", n: pagosVencidos._count, href: "/facturas?vencidas=1", grave: true, monto: Number(pagosVencidos._sum.total ?? 0) },
-    { texto: "Facturas con diferencias sin aprobar", n: conDif, href: "/facturas?control=CON_DIFERENCIAS", grave: true },
+    ...(conFacturas
+      ? [
+          { texto: "Facturas con pago vencido", n: pagosVencidos._count, href: "/facturas?vencidas=1", grave: true, monto: Number(pagosVencidos._sum.total ?? 0) },
+          { texto: "Facturas con diferencias sin aprobar", n: conDif, href: "/facturas?control=CON_DIFERENCIAS", grave: true },
+        ]
+      : []),
     { texto: "Compras críticas objetadas", n: objetadas, href: "/solicitudes", grave: true },
     { texto: "Proveedores sin evaluación de desempeño del último semestre", n: aEvaluar.length, href: "/proveedores?evaluar=1", grave: false },
     { texto: "Categorías críticas con menos de dos proveedores aprobados", n: sinRespaldo.length, href: "/proveedores", grave: false },
@@ -181,6 +191,12 @@ export const REPORTES: Record<string, { titulo: string; descripcion: string; usa
   vencimientos: { titulo: "Vencimientos", descripcion: "Lotes con saldo que vencen en los próximos 90 días (incluye vencidos).", usaPeriodo: false },
   controlados: { titulo: "Libro de controlados", descripcion: "Movimientos de psicofármacos y estupefacientes del período.", usaPeriodo: true },
 };
+
+/** Reportes visibles según los módulos activos. */
+export async function reportesDisponibles() {
+  const conFacturas = await facturacionActiva();
+  return Object.entries(REPORTES).filter(([k]) => conFacturas || k !== "facturas");
+}
 
 export async function generarReporte(tipo: string, f: Filtro): Promise<Reporte | null> {
   const sede = (campo: string) => (f.sedeIds ? { [campo]: { in: f.sedeIds } } : {});
@@ -242,6 +258,7 @@ export async function generarReporte(tipo: string, f: Filtro): Promise<Reporte |
       };
     }
     case "facturas": {
+      if (!(await facturacionActiva())) return null;
       const xs = await prisma.factura.findMany({
         where: { fecha: periodo, ...(f.sedeIds ? { orden: { sedeEntregaId: { in: f.sedeIds } } } : {}) },
         include: { proveedor: true, orden: true, pagos: true },

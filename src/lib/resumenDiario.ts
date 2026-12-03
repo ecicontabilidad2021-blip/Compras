@@ -8,6 +8,7 @@ import { appUrl, enviarEmailDetallado } from "./notificaciones";
 import { fecha, money, qty } from "./format";
 import { PRIORIDAD } from "./labels";
 import { evaluacionesVencidas, criticasSinRespaldo } from "./pes03";
+import { facturacionActiva } from "./parametros";
 
 const DIA = 86_400_000;
 
@@ -70,7 +71,8 @@ export async function seccionesDe(u: UsuarioSesion): Promise<Seccion[]> {
     })));
   }
 
-  if (tieneRol(u, "TESORERIA", "GERENTE_AF", "ADMIN")) {
+  const conFacturas = await facturacionActiva();
+  if (conFacturas && tieneRol(u, "TESORERIA", "GERENTE_AF", "ADMIN")) {
     const facturas = await prisma.factura.findMany({
       where: { estadoPago: { in: ["PENDIENTE", "PROGRAMADA"] }, fechaEstimadaPago: { lte: new Date(Date.now() + 7 * DIA) } },
       include: { proveedor: true }, orderBy: { fechaEstimadaPago: "asc" },
@@ -80,7 +82,7 @@ export async function seccionesDe(u: UsuarioSesion): Promise<Seccion[]> {
       return { texto: `${f.proveedor.razonSocial} · ${f.tipo} ${f.puntoVenta}-${f.numero} · ${money(f.total, f.moneda)}`, detalle: `${vence < hoy ? "Venció" : "Vence"} el ${fecha(vence)}${f.estadoControl === "CON_DIFERENCIAS" ? " · con diferencias sin aprobar" : ""}`, url: link(`/facturas/${f.id}`) };
     }));
   }
-  if (tieneRol(u, "GERENTE_AF", "ADMIN")) {
+  if (conFacturas && tieneRol(u, "GERENTE_AF", "ADMIN")) {
     const dif = await prisma.factura.findMany({ where: { estadoControl: "CON_DIFERENCIAS", estadoPago: { not: "ANULADA" }, cargoId: { not: u.id } }, include: { proveedor: true } });
     add("Facturas con diferencias para aprobar", dif.map((f) => ({ texto: `${f.proveedor.razonSocial} · ${f.tipo} ${f.puntoVenta}-${f.numero}`, detalle: money(f.total, f.moneda), url: link(`/facturas/${f.id}`) })));
   }

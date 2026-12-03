@@ -41,7 +41,7 @@ async function main() {
     "Pago","DiferenciaControl","FacturaItem","Factura" CASCADE`);
 
   // --- Parámetros y tipo de cambio ---------------------------------------
-  for (const [clave, p] of Object.entries(PARAMETROS_DEFAULT)) await prisma.parametro.create({ data: { clave, ...p } });
+  for (const [clave, p] of Object.entries(PARAMETROS_DEFAULT)) await prisma.parametro.create({ data: { clave, valor: p.valor, descripcion: p.descripcion } });
   await prisma.tipoCambio.create({ data: { fecha: enDias(-1), valor: 1450, fuente: "BNA vendedor (valor de ejemplo)" } });
 
   // --- Sedes y flota -------------------------------------------------------

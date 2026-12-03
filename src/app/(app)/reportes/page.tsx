@@ -3,7 +3,7 @@ import { requireUsuario, sedesVisibles } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { isoDate } from "@/lib/format";
 import { PageHeader } from "@/components/ui";
-import { filtroDesde, puedeVerAnalitica, REPORTES } from "@/lib/analitica";
+import { filtroDesde, puedeVerAnalitica, reportesDisponibles } from "@/lib/analitica";
 
 export default async function Reportes({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
@@ -28,7 +28,7 @@ export default async function Reportes({ searchParams }: { searchParams: Promise
         <button className="btn-primary">Aplicar</button>
       </form>
       <div className="grid gap-3 md:grid-cols-2">
-        {Object.entries(REPORTES).map(([k, r]) => (
+        {(await reportesDisponibles()).map(([k, r]) => (
           <div key={k} className="card flex flex-col justify-between gap-3">
             <div>
               <h2 className="h2">{r.titulo}</h2>

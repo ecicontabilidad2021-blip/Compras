@@ -7,11 +7,15 @@ import { ejecutar, str, num, type Resultado } from "@/lib/actions";
 import { cargarFactura, aprobarDiferencias, programarPago, registrarPago, anularFactura } from "@/lib/facturacion";
 import { parseDate } from "@/lib/format";
 import { ErrorNegocio } from "@/lib/solicitudes";
+import { facturacionActiva } from "@/lib/parametros";
+
+const MODULO_APAGADO = "El módulo de facturas y pagos está desactivado (Administración → Parámetros).";
 
 export async function cargarFacturaAction(_: Resultado, f: FormData): Promise<Resultado> {
   const u = await requireUsuario();
   let id = "";
   const r = await ejecutar(async () => {
+    if (!(await facturacionActiva())) throw new ErrorNegocio(MODULO_APAGADO);
     const fecha = parseDate(str(f, "fecha"));
     if (!fecha) throw new ErrorNegocio("Indicá la fecha de la factura.");
     id = await cargarFactura(u, {
@@ -28,7 +32,10 @@ const conId = (fn: (u: Awaited<ReturnType<typeof requireUsuario>>, id: string, f
   async (_: Resultado, f: FormData): Promise<Resultado> => {
     const u = await requireUsuario();
     const id = str(f, "facturaId");
-    const r = await ejecutar(() => fn(u, id, f), ok);
+    const r = await ejecutar(async () => {
+      if (!(await facturacionActiva())) throw new ErrorNegocio(MODULO_APAGADO);
+      await fn(u, id, f);
+    }, ok);
     revalidatePath(`/facturas/${id}`);
     return r;
   };
