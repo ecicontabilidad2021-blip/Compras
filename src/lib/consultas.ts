@@ -29,7 +29,7 @@ export async function aprobacionesPendientesDe(u: UsuarioSesion) {
   const solicitudes = await prisma.solicitud.findMany({
     where: {
       OR: [{ estado: "EN_APROBACION" }, { estadoPosterior: "PENDIENTE" }],
-      solicitanteId: { not: u.id },
+      ...(u.roles.some((r) => r.rol === "COMPRAS") ? {} : { solicitanteId: { not: u.id } }),
     },
     include: { aprobaciones: true, sede: true, solicitante: { select: { nombre: true } }, area: true },
     orderBy: { enviadaEl: "asc" },

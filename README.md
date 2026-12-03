@@ -134,7 +134,7 @@ En **Administración → Carga de datos desde Excel** (`/admin/importar`) se des
 
 ## Responsable de compras
 
-El rol **Responsable de compras** tiene además las competencias de los demás roles operativos en todas las sedes: jefatura (solicitante), gerente de operaciones, Dirección, GAF, Farmacia y tesorería (no las de Administrador). En el circuito de aprobación cuenta como uno más del grupo en los niveles de **Dirección o GAF**: cualquiera de ellos puede aprobar o rechazar. Nunca decide sus propias solicitudes ni la ratificación posterior de las compras críticas, que controla justamente lo que hizo Compras. Ver `src/lib/permisos.ts`.
+El rol **Responsable de compras** tiene además las competencias de los demás roles operativos en todas las sedes: jefatura (solicitante), gerente de operaciones, Dirección, GAF, Farmacia y tesorería (no las de Administrador). En el circuito de aprobación puede **aprobar, observar o rechazar cualquier nivel** (jefe de área, gerencia del área, Dirección o GAF), también los asignados a una persona; en ese caso la auditoría registra que decidió en lugar del aprobador asignado. Los avisos siguen yendo al aprobador natural de cada nivel, y Compras ve todo lo pendiente en su bandeja. También puede decidir sus propias solicitudes y ratificar las compras críticas; la auditoría lo registra como tal. Ver `src/lib/permisos.ts`.
 
 ## Jefatura (solicitante)
 
