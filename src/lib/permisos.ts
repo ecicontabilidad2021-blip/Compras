@@ -30,8 +30,8 @@ export function tieneRolEnSede(u: UsuarioSesion, sedeId: string, ...roles: Rol[]
 
 /**
  * Compras aprueba y rechaza junto con Dirección y la GAF: en esos niveles cuenta como uno más del grupo (y recibe el aviso).
- * Además puede decidir cualquier otro nivel de la aprobación previa (ver `puedeDecidir`), para darle fluidez al proceso.
- * No ratifica las compras críticas (aprobación posterior), porque esa ratificación controla lo que hizo Compras.
+ * Además puede decidir cualquier otro nivel, sus propias solicitudes y la ratificación de las críticas (ver `puedeDecidir`),
+ * para darle fluidez al proceso. Todo queda en la auditoría.
  */
 export const ROLES_CON_COMPRAS: Rol[] = ["DIRECCION", "GERENTE_AF"];
 export function rolesQueDeciden(roles: Rol[], esPosterior = false): Rol[] {
