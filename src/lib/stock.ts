@@ -13,7 +13,7 @@ const EPS = 1e-9;
 export const TIPOS_SALIDA: TipoMovimiento[] = ["EGRESO_CONSUMO", "EGRESO_UNIDAD", "TRANSFERENCIA_SALIDA", "AJUSTE_NEGATIVO", "BAJA_VENCIMIENTO", "BAJA_ROTURA"];
 
 export function exigeDeposito(u: UsuarioSesion, sedeId: string) {
-  if (!tieneRolEnSede(u, sedeId, "DEPOSITO") && !tieneRol(u, "ADMIN")) throw new ErrorNegocio("Sólo depósito/farmacia de la sede puede mover stock.");
+  if (!tieneRolEnSede(u, sedeId, "DEPOSITO") && !tieneRol(u, "ADMIN")) throw new ErrorNegocio("Sólo Farmacia de la sede puede mover stock.");
 }
 
 type Mov = {

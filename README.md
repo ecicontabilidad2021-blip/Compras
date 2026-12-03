@@ -62,7 +62,7 @@ Contraseña de todos: `compras123`. Los datos son inventados (sedes en Mendoza, 
 | admin@eci.test | Administrador | Todas |
 | compras@eci.test | Responsable de compras | Todas |
 | farmacia@eci.test | Encargado de farmacia (solicitante y depósito) | Casa Central |
-| deposito@eci.test | Depósito/farmacia (segunda firma de controlados) | Casa Central |
+| deposito@eci.test | Farmacia (segunda firma de controlados) | Casa Central |
 | coordinacion.medica@eci.test | Coordinadora médica, jefa de Farmacia y Dirección médica | Todas |
 | flota@eci.test | Jefe de flota, jefe de Movilidad | Todas |
 | jefe.operaciones@eci.test | Jefe del área Operaciones | Todas |
@@ -134,7 +134,7 @@ En **Administración → Carga de datos desde Excel** (`/admin/importar`) se des
 
 ## Responsable de compras
 
-El rol **Responsable de compras** tiene además las competencias de los demás roles operativos en todas las sedes: jefatura (solicitante), gerente de operaciones, Dirección, GAF, depósito/farmacia y tesorería (no las de Administrador). En el circuito de aprobación cuenta como uno más del grupo en los niveles de **Dirección o GAF**: cualquiera de ellos puede aprobar o rechazar. Nunca decide sus propias solicitudes ni la ratificación posterior de las compras críticas, que controla justamente lo que hizo Compras. Ver `src/lib/permisos.ts`.
+El rol **Responsable de compras** tiene además las competencias de los demás roles operativos en todas las sedes: jefatura (solicitante), gerente de operaciones, Dirección, GAF, Farmacia y tesorería (no las de Administrador). En el circuito de aprobación cuenta como uno más del grupo en los niveles de **Dirección o GAF**: cualquiera de ellos puede aprobar o rechazar. Nunca decide sus propias solicitudes ni la ratificación posterior de las compras críticas, que controla justamente lo que hizo Compras. Ver `src/lib/permisos.ts`.
 
 ## Jefatura (solicitante)
 
