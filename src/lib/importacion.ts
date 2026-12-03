@@ -8,6 +8,7 @@ import { prisma } from "./db";
 import { auditar } from "./auditoria";
 import { mover } from "./stock";
 import { CONDICION_IVA, CONTROLADO, ESTADO_PROVEEDOR, ESTADO_UNIDAD, GERENCIA_AREA, ROL, TIPO_SEDE } from "./labels";
+import { ROLES_GLOBALES } from "./permisos";
 import { isoDate } from "./format";
 import { CRITERIOS_DESEMPENO, CRITERIOS_INICIAL, calificacionDesempeno, calificacionInicial, periodoValido, sumar } from "./evaluacion";
 
@@ -618,7 +619,9 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       const email = obligatorio(r, "email", "Email del usuario").toLowerCase();
       const rol = r.v.rol === null ? (err(r.fila, "Falta «Rol»."), null) : rolDe(r.v.rol);
       if (rol === "error") err(r.fila, `Rol «${txt(r.v.rol)}» no válido: elegilo de la lista.`);
-      const sedeId = sedeDe(r, "sede", false);
+      const sedeLeida = sedeDe(r, "sede", false);
+      // Gerencias, Compras, Tesorería y Administrador valen para todas las sedes: la sede se ignora.
+      const sedeId = rol && rol !== "error" && ROLES_GLOBALES.includes(rol) && sedeLeida !== undefined ? null : sedeLeida;
       if (email && !emailsPlanilla.has(email) && !usuarios.has(email)) err(r.fila, `El email ${email} no está en la hoja Usuarios.`);
       if (!email || !rol || rol === "error" || sedeId === undefined) continue;
       const k = `${email}|${rol}|${sedeId ?? ""}`;

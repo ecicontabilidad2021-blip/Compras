@@ -142,7 +142,7 @@ async function main() {
   await prisma.reglaAprobacion.createMany({
     data: [
       { nombre: "Jefe de área", nivel: 1, montoDesde: 0, montoHasta: null, roles: ["JEFE_AREA"] },
-      { id: "regla_responsable_cc", nombre: "Responsable del centro de costo", nivel: 2, montoDesde: 0, montoHasta: null, roles: ["RESPONSABLE_CC"] },
+      { id: "regla_responsable_cc", nombre: "Responsable del centro de costo", nivel: 2, montoDesde: 0, montoHasta: null, roles: ["RESPONSABLE_CC"], activa: false },
       { nombre: "Gerencia del área", nivel: 3, montoDesde: 500000, montoHasta: null, roles: ["GERENTE_OPERACIONES"] },
       { nombre: "Dirección o gerencia de administración y finanzas", nivel: 4, montoDesde: 2000000, montoHasta: null, roles: ["DIRECCION", "GERENTE_AF"] },
     ],

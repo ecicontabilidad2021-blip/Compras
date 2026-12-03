@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 import type { Controlado, EstadoUnidad, Rol, TipoSede, TipoUnidad } from "@prisma/client";
 import { GERENCIA_AREA } from "@/lib/labels";
-import { requireUsuario, tieneRol, type UsuarioSesion } from "@/lib/auth";
+import { ROLES_GLOBALES, requireUsuario, tieneRol, type UsuarioSesion } from "@/lib/auth";
 import { ejecutar, str, num, type Resultado } from "@/lib/actions";
 import { prisma } from "@/lib/db";
 import { auditar } from "@/lib/auditoria";
@@ -54,10 +54,12 @@ export async function usuarioAction(_: Resultado, f: FormData): Promise<Resultad
   const r = await ejecutar(async () => {
     exigeAdmin(u);
     const id = str(f, "id");
+    const vistos = new Set<string>();
     const roles = f.getAll("rol").map(String).map((x) => {
       const [rol, sede] = x.split("|");
-      return { rol: rol as Rol, sedeId: sede || null };
-    });
+      // Los roles de gerencia, Compras, Tesorería y Administrador valen para todas las sedes.
+      return { rol: rol as Rol, sedeId: ROLES_GLOBALES.includes(rol as Rol) ? null : sede || null };
+    }).filter((x) => !vistos.has(`${x.rol}|${x.sedeId}`) && !!vistos.add(`${x.rol}|${x.sedeId}`));
     const data = { nombre: str(f, "nombre"), email: str(f, "email").toLowerCase(), cargo: str(f, "cargo") || null, activo: f.get("activo") === "on" };
     if (!data.nombre || !data.email) throw new ErrorNegocio("Nombre y email son obligatorios.");
     const pass = str(f, "password");

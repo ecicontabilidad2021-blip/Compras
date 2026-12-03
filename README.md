@@ -138,6 +138,8 @@ El rol **Responsable de compras** tiene además las competencias de los demás r
 
 ## Jefatura (solicitante)
 
+Quien figura como jefe de un área (hoja Áreas o Datos de la empresa) tiene Jefatura en todas las sedes automáticamente; no hace falta cargarle el rol. Se carga a mano sólo para jefaturas de una base. Los roles de gerencia, Compras, Tesorería y Administrador valen siempre para todas las sedes: si se les indica una sede, se ignora.
+
 Solicitante y Jefe de área son un solo rol, **Jefatura (solicitante)**: las jefaturas son las que emiten las solicitudes. Las gerencias (operaciones, Dirección y GAF) también pueden emitirlas, y siguen aprobando según el monto. La sede del rol limita dónde puede pedir (vacía = todas). Quién aprueba el nivel «Jefe de área» de cada solicitud sigue saliendo del jefe cargado en el área (Administración → Datos de la empresa), no del rol. En la planilla de carga se aceptan también «Solicitante» y «Jefe de área» de planillas anteriores.
 
 ## Ítems genéricos (productos o servicios sin código)
@@ -156,7 +158,7 @@ Borrador → En aprobación → Aprobada → En cotización → Adjudicada → O
 
 ## Decisiones de diseño
 
-- **Fuente del circuito: PES-03, adaptado.** Toda solicitud la aprueban el jefe de área (como dice el PES-03) y el responsable del centro de costo (gestor del costo). Desde $500.000 suma a la **gerencia de la que depende el área** (Farmacia, Movilidad, Operaciones y Sala de Radio dependen de Operaciones; Administración, de la GAF; Gerencia General, de Dirección; se edita en Datos de la empresa), y arriba de $2.000.000 también a Dirección o a la GAF (cualquiera de los dos). Los niveles, montos y categorías se editan en **Administración**, igual que el responsable de cada centro de costo.
+- **Fuente del circuito: PES-03, adaptado.** Toda solicitud la aprueba el jefe de área (como dice el PES-03). El nivel del responsable del centro de costo existe pero está **inactivo** (se reactiva en Administración). Desde $500.000 suma a la **gerencia de la que depende el área** (Farmacia, Movilidad, Operaciones y Sala de Radio dependen de Operaciones; Administración, de la GAF; Gerencia General, de Dirección; se edita en Datos de la empresa), y arriba de $2.000.000 también a Dirección o a la GAF (cualquiera de los dos). Los niveles, montos y categorías se editan en **Administración**, igual que el responsable de cada centro de costo.
 - **Nadie aprueba su propia solicitud ni aprueba dos veces.** Si el jefe del área es quien pide, ese nivel lo aprueba la gerencia de la que depende el área; si el responsable del centro de costo es quien pide (o no hay uno cargado), lo aprueba la GAF o Dirección. Si el área depende de Dirección o de la GAF y la solicitud supera $2.000.000, el nivel de gerencia no se repite: lo cubre el de Dirección o GAF. Si un nivel lo decidiría la misma persona o el mismo grupo que un nivel anterior (por ejemplo, el jefe de área que también es responsable del centro), se omite.
 - **Montos sin IVA.** Las reglas de aprobación, el mínimo de cotizaciones y la tolerancia comparan importes netos en pesos. Los precios en USD se convierten con el tipo de cambio cargado en Administración.
 - **Reaprobación automática.** Si la cotización adjudicada supera lo aprobado en más del 10 % (parámetro), la solicitud vuelve a aprobación con el nuevo monto.

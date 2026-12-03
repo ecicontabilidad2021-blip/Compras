@@ -41,8 +41,8 @@ export function rolesQueDeciden(roles: Rol[], esPosterior = false): Rol[] {
 /** Roles que emiten solicitudes: las jefaturas y las gerencias (y Compras y el administrador). */
 export const ROLES_SOLICITANTES: Rol[] = ["JEFE_AREA", "GERENTE_OPERACIONES", "DIRECCION", "GERENTE_AF", "COMPRAS", "ADMIN"];
 
-/** Roles que ven todas las sedes. */
-const ROLES_GLOBALES: Rol[] = ["COMPRAS", "GERENTE_OPERACIONES", "DIRECCION", "GERENTE_AF", "TESORERIA", "ADMIN"];
+/** Roles que ven todas las sedes: se guardan siempre sin sede. */
+export const ROLES_GLOBALES: Rol[] = ["COMPRAS", "GERENTE_OPERACIONES", "DIRECCION", "GERENTE_AF", "TESORERIA", "ADMIN"];
 
 /** null = todas las sedes; si no, la lista de sedes que puede ver. */
 export function sedesVisibles(u: UsuarioSesion): string[] | null {

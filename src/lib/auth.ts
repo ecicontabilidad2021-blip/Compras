@@ -15,10 +15,14 @@ export const getUsuario = cache(async (): Promise<UsuarioSesion | null> => {
   if (!id) return null;
   const u = await prisma.usuario.findUnique({
     where: { id },
-    select: { id: true, nombre: true, email: true, cargo: true, activo: true, roles: { select: { rol: true, sedeId: true } } },
+    select: { id: true, nombre: true, email: true, cargo: true, activo: true, roles: { select: { rol: true, sedeId: true } }, _count: { select: { areasQueDirige: true } } },
   });
   if (!u || !u.activo) return null;
-  return { id: u.id, nombre: u.nombre, email: u.email, cargo: u.cargo, roles: u.roles };
+  // Jefatura: el jefe de un área (hoja Áreas / Datos de la empresa) la tiene en todas las sedes, sin cargarla a mano.
+  const roles = u._count.areasQueDirige && !u.roles.some((r) => r.rol === "JEFE_AREA" && r.sedeId === null)
+    ? [...u.roles, { rol: "JEFE_AREA" as Rol, sedeId: null }]
+    : u.roles;
+  return { id: u.id, nombre: u.nombre, email: u.email, cargo: u.cargo, roles };
 });
 
 export async function requireUsuario(): Promise<UsuarioSesion> {
