@@ -100,30 +100,48 @@ async function main() {
     return { id: u.id, nombre: u.nombre, email: u.email, cargo: u.cargo, roles: u.roles.map((r) => ({ rol: r.rol, sedeId: r.sedeId })) };
   };
 
-  // --- Áreas y centros de costo -------------------------------------------
-  const areasData = [
-    ["Operaciones", "jefeops", "GERENTE_OPERACIONES"], ["Farmacia", "coordmed", "GERENTE_OPERACIONES"], ["Movilidad", "flota", "GERENTE_OPERACIONES"],
-    ["Administración", "gaf", "GERENTE_AF"], ["Dirección médica", "coordmed", "DIRECCION"],
-  ] as const;
+  // --- Áreas, sectores y centros de costo ----------------------------------
+  // Áreas: [nombre, jefe, gerencia de la que depende, sectores [nombre, jefe]]. Los sectores usan la gerencia de su área
+  // y, si no tienen jefe, aprueba el jefe del área.
+  const areasData: [string, string | null, Rol, [string, string | null][]][] = [
+    ["Operaciones", "jefeops", "GERENTE_OPERACIONES", [["Farmacia", "coordmed"], ["Movilidad", "flota"], ["Logística", null], ["Operativa", null], ["Sala de Radio", null]]],
+    ["Administración", "gaf", "GERENTE_AF", [["Contabilidad", null], ["Cobranzas", null], ["Tesorería", null], ["Compras", null], ["CAC", null]]],
+    ["Recursos Humanos", null, "DIRECCION", []],
+    ["Calidad", null, "DIRECCION", []],
+    ["Comercial", null, "DIRECCION", [["Ventas", null], ["Ventas Corporativas", null], ["Licitaciones", null]]],
+    ["Dirección Médica", "coordmed", "DIRECCION", []],
+    ["Gerencia General", null, "DIRECCION", []],
+  ];
   const area: Record<string, string> = {};
-  for (const [nombre, jefe, gerencia] of areasData) area[nombre] = (await prisma.area.create({ data: { nombre, jefeId: user[jefe], gerencia } })).id;
+  for (const [nombre, jefe, gerencia, sectores] of areasData) {
+    const padreId = (area[nombre] = (await prisma.area.create({ data: { nombre, jefeId: jefe ? user[jefe] : null, gerencia } })).id);
+    for (const [s, j] of sectores) area[s] = (await prisma.area.create({ data: { nombre: s, padreId, jefeId: j ? user[j] : null, gerencia } })).id;
+  }
+  // Cada centro de costo se vincula a un sector (o a un área sin sectores).
   const ccData = [
-    ["CC-100", "Operaciones – Casa Central", "Operaciones", "central"],
-    ["CC-101", "Operaciones – Base Godoy Cruz", "Operaciones", "godoy"],
-    ["CC-102", "Operaciones – Base Guaymallén", "Operaciones", "guaymallen"],
-    ["CC-103", "Operaciones – Base Las Heras", "Operaciones", "lasheras"],
-    ["CC-104", "Operaciones – Base Luján de Cuyo", "Operaciones", "lujan"],
-    ["CC-105", "Operaciones – Base Maipú", "Operaciones", "maipu"],
+    ["CC-100", "Operativa – Casa Central", "Operativa", "central"],
+    ["CC-101", "Operativa – Base Godoy Cruz", "Operativa", "godoy"],
+    ["CC-102", "Operativa – Base Guaymallén", "Operativa", "guaymallen"],
+    ["CC-103", "Operativa – Base Las Heras", "Operativa", "lasheras"],
+    ["CC-104", "Operativa – Base Luján de Cuyo", "Operativa", "lujan"],
+    ["CC-105", "Operativa – Base Maipú", "Operativa", "maipu"],
+    ["CC-110", "Sala de Radio", "Sala de Radio", "central"],
+    ["CC-120", "Logística y depósito", "Logística", "central"],
     ["CC-200", "Farmacia central", "Farmacia", null],
     ["CC-300", "Flota y mantenimiento", "Movilidad", null],
-    ["CC-400", "Administración", "Administración", null],
-    ["CC-500", "Compra de equipos biomédicos", "Dirección médica", null],
+    ["CC-400", "Administración y contabilidad", "Contabilidad", null],
+    ["CC-410", "Compras", "Compras", null],
+    ["CC-420", "Atención al cliente (CAC)", "CAC", null],
+    ["CC-500", "Compra de equipos biomédicos", "Dirección Médica", null],
+    ["CC-600", "Recursos Humanos", "Recursos Humanos", null],
+    ["CC-700", "Calidad", "Calidad", null],
+    ["CC-800", "Ventas", "Ventas", null],
   ] as const;
   const cc: Record<string, string> = {};
   // Responsable (gestor del costo) de cada centro: aprueba todas sus solicitudes después del jefe de área.
   const responsableCC: Record<string, string> = {
     "CC-100": "jefeops", "CC-101": "godoy", "CC-102": "guaymallen", "CC-103": "lasheras", "CC-104": "jefeops", "CC-105": "jefeops",
-    "CC-200": "coordmed", "CC-300": "flota", "CC-400": "gaf", "CC-500": "coordmed",
+    "CC-110": "jefeops", "CC-120": "jefeops", "CC-200": "coordmed", "CC-300": "flota", "CC-400": "gaf", "CC-410": "compras", "CC-420": "gaf", "CC-500": "coordmed",
   };
   for (const [codigo, nombre, a, s] of ccData)
     cc[codigo] = (await prisma.centroCosto.create({ data: { codigo, nombre, areaId: area[a], sedeId: s ? sede[s] : null, responsableId: user[responsableCC[codigo]] } })).id;
@@ -297,20 +315,20 @@ async function main() {
 
   // 1. Borrador de la base Las Heras
   await guardarSolicitud(S.lasheras, {
-    ...base, sedeId: sede.lasheras, areaId: area.Operaciones, centroCostoId: cc["CC-103"], prioridad: "NORMAL",
+    ...base, sedeId: sede.lasheras, areaId: area.Operativa, centroCostoId: cc["CC-103"], prioridad: "NORMAL",
     justificacion: "Reposición mensual de descartables de la base.", items: [it("DES-001", 6), it("DES-009", 40), gen("Reparación de pérdida en canilla del office de la base", "Mantenimiento edilicio", 1, "servicio", 45000, "Canilla monocomando de la mesada; incluye cambio de flexibles si hace falta.")],
   });
 
   // 2. En aprobación, nivel 1 (jefe de operaciones)
   const s2 = await guardarSolicitud(S.godoy, {
-    ...base, sedeId: sede.godoy, unidadId: unidad["UTIM 02"], areaId: area.Operaciones, centroCostoId: cc["CC-101"], prioridad: "NORMAL",
+    ...base, sedeId: sede.godoy, unidadId: unidad["UTIM 02"], areaId: area.Operativa, centroCostoId: cc["CC-101"], prioridad: "NORMAL",
     justificacion: "Reposición de caja de medicamentos de UTIM 02.", items: [it("MED-001", 30), it("MED-006", 60), it("DES-003", 50)],
   });
   await enviarSolicitud(S.godoy, s2);
 
   // 3. Urgente en aprobación nivel 2 (gerente de operaciones): uniformes > $500.000
   const s3 = await guardarSolicitud(S.guaymallen, {
-    ...base, sedeId: sede.guaymallen, areaId: area.Operaciones, centroCostoId: cc["CC-102"], prioridad: "URGENTE", origen: "NECESIDAD_ACTUAL",
+    ...base, sedeId: sede.guaymallen, areaId: area.Operativa, centroCostoId: cc["CC-102"], prioridad: "URGENTE", origen: "NECESIDAD_ACTUAL",
     justificacion: "Ingresan 4 enfermeros nuevos y faltan camperas reflectivas para la guardia nocturna.", items: [it("UNI-002", 8), it("UNI-001", 8)],
   });
   await enviarSolicitud(S.guaymallen, s3);
@@ -326,7 +344,7 @@ async function main() {
 
   // 5. Aprobada, lista para cotizar (respirador > $2.000.000: jefe de área + dirección)
   const s5 = await guardarSolicitud(S.coordmed, {
-    ...base, sedeId: sede.central, areaId: area["Dirección médica"], centroCostoId: cc["CC-500"], prioridad: "NORMAL",
+    ...base, sedeId: sede.central, areaId: area["Dirección Médica"], centroCostoId: cc["CC-500"], prioridad: "NORMAL",
     justificacion: "Renovación del respirador de transporte de UTIM 01 (equipo con 9 años de uso).", items: [it("BIO-003", 1)],
   });
   await enviarSolicitud(S.coordmed, s5);
@@ -433,7 +451,7 @@ async function main() {
 
   // 11. Cerrada (artículos de oficina, recibida y cerrada)
   const s11 = await guardarSolicitud(S.gaf, {
-    ...base, sedeId: sede.central, areaId: area.Administración, centroCostoId: cc["CC-400"], prioridad: "NORMAL",
+    ...base, sedeId: sede.central, areaId: area.Contabilidad, centroCostoId: cc["CC-400"], prioridad: "NORMAL",
     justificacion: "Insumos de oficina para administración.", items: [it("OFI-001", 20), it("OFI-002", 2), gen("Sello automático con logo de ECI", "Librería y cafetería", 2, "unidad", 28000, "Tipo Trodat 4913, tinta azul. Texto: ECI Emergencias – Recibido – fecha.")],
   });
   await enviarSolicitud(S.gaf, s11); // la GAF es jefa de su área: aprueba el gerente de operaciones
@@ -456,7 +474,7 @@ async function main() {
 
   // 12. Rechazada
   const s12 = await guardarSolicitud(S.lasheras, {
-    ...base, sedeId: sede.lasheras, areaId: area.Operaciones, centroCostoId: cc["CC-103"], prioridad: "NORMAL",
+    ...base, sedeId: sede.lasheras, areaId: area.Operativa, centroCostoId: cc["CC-103"], prioridad: "NORMAL",
     justificacion: "Monitor adicional para la base.", items: [it("BIO-002", 1)],
   });
   await enviarSolicitud(S.lasheras, s12);

@@ -65,7 +65,7 @@ Contraseña de todos: `compras123`. Los datos son inventados (sedes en Mendoza, 
 | deposito@eci.test | Farmacia (segunda firma de controlados) | Casa Central |
 | coordinacion.medica@eci.test | Coordinadora médica, jefa de Farmacia y Dirección médica | Todas |
 | flota@eci.test | Jefe de flota, jefe de Movilidad | Todas |
-| jefe.operaciones@eci.test | Jefe del área Operaciones | Todas |
+| jefe.operaciones@eci.test | Jefe del área Operaciones (aprueba los sectores sin jefe propio, como Operativa) | Todas |
 | base.godoycruz@eci.test, base.guaymallen@eci.test, base.lasheras@eci.test | Jefes de base (solicitan y reciben) | Su base |
 | gerencia.operaciones@eci.test | Gerente de operaciones | Todas |
 | gaf@eci.test | Gerente de administración y finanzas | Todas |
@@ -136,7 +136,24 @@ En **Administración → Carga de datos desde Excel** (`/admin/importar`) se des
 - La alerta y el resumen diario piden la evaluación del último semestre cerrado a los aprobados y a los que tuvieron OC en ese semestre.
 - **Proveedores → Evaluaciones por semestre** compara todos los proveedores por período, con el resumen Excelente / Apto / No apto y la tendencia, y se descarga en Excel (resumen, comparativa e histórico detallado).
 - La planilla de carga tiene la hoja **Evaluaciones** para pasar las evaluaciones ya hechas. Los puntajes históricos mayores al máximo de la rúbrica se aceptan con un aviso; en pantalla se respeta la rúbrica.
-- Sedes, unidades, áreas, centros de costo y categorías se editan en **Administración → Datos de la empresa**.
+- Sedes, unidades, áreas y sectores, centros de costo y categorías se editan en **Administración → Datos de la empresa**.
+
+### Áreas y sectores
+
+Las áreas agrupan sectores, y los centros de costo se vinculan al sector (o al área, si no tiene sectores):
+
+| Área | Sectores | Gerencia de la que depende |
+| --- | --- | --- |
+| Operaciones | Farmacia, Movilidad, Logística, Operativa, Sala de Radio | Operaciones |
+| Administración | Contabilidad, Cobranzas, Tesorería, Compras, CAC | Administración y finanzas |
+| Comercial | Ventas, Ventas Corporativas, Licitaciones | Dirección |
+| Recursos Humanos, Calidad, Dirección Médica, Gerencia General | (sin sectores) | Dirección |
+
+- En la solicitud se elige el área o sector («Operaciones › Farmacia») y después el centro de costo de ese sector.
+- **Primer nivel:** aprueba el jefe del sector; si el sector no tiene jefe (o el jefe es quien pide), el jefe del área; si tampoco, la gerencia.
+- **Gerencia:** cada sector depende de la misma gerencia que su área (se cambia en el área y lo siguen sus sectores).
+- Técnicamente un sector es un registro de `Area` con `padreId`, así las solicitudes y centros de costo existentes siguen funcionando. La migración `20261204130000_areas_y_sectores` arma esta estructura reutilizando las áreas que ya existen por nombre (sin tildes ni mayúsculas) y crea las que faltan; no borra nada. Un área que ya no se use se desmarca como inactiva.
+- En la planilla de carga, la hoja Áreas tiene la columna «Área (si es un sector)».
 
 ## Responsable de compras
 
@@ -164,7 +181,7 @@ Borrador → En aprobación → Aprobada → En cotización → Adjudicada → O
 
 ## Decisiones de diseño
 
-- **Fuente del circuito: PES-03, adaptado.** Toda solicitud la aprueba el jefe de área (como dice el PES-03). El nivel del responsable del centro de costo existe pero está **inactivo** (se reactiva en Administración). Desde $500.000 suma a la **gerencia de la que depende el área** (Farmacia, Movilidad, Operaciones y Sala de Radio dependen de Operaciones; Administración, de la GAF; Gerencia General, de Dirección; se edita en Datos de la empresa), y arriba de $2.000.000 también a Dirección o a la GAF (cualquiera de los dos). Los niveles, montos y categorías se editan en **Administración**, igual que el responsable de cada centro de costo.
+- **Fuente del circuito: PES-03, adaptado.** Toda solicitud la aprueba el jefe de área (como dice el PES-03). El nivel del responsable del centro de costo existe pero está **inactivo** (se reactiva en Administración). Desde $500.000 suma a la **gerencia de la que depende el área** (el área Operaciones y sus sectores dependen de Operaciones; Administración y sus sectores, de la GAF; Recursos Humanos, Calidad, Comercial, Dirección Médica y Gerencia General, de Dirección; se edita en Datos de la empresa), y arriba de $2.000.000 también a Dirección o a la GAF (cualquiera de los dos). Los niveles, montos y categorías se editan en **Administración**, igual que el responsable de cada centro de costo.
 - **Nadie aprueba su propia solicitud ni aprueba dos veces.** Si el jefe del área es quien pide, ese nivel lo aprueba la gerencia de la que depende el área; si el responsable del centro de costo es quien pide (o no hay uno cargado), lo aprueba la GAF o Dirección. Si el área depende de Dirección o de la GAF y la solicitud supera $2.000.000, el nivel de gerencia no se repite: lo cubre el de Dirección o GAF. Si un nivel lo decidiría la misma persona o el mismo grupo que un nivel anterior (por ejemplo, el jefe de área que también es responsable del centro), se omite.
 - **Montos sin IVA.** Las reglas de aprobación, el mínimo de cotizaciones y la tolerancia comparan importes netos en pesos. Los precios en USD se convierten con el tipo de cambio cargado en Administración.
 - **Reaprobación automática.** Si la cotización adjudicada supera lo aprobado en más del 10 % (parámetro), la solicitud vuelve a aprobación con el nuevo monto.

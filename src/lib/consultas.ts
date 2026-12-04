@@ -12,7 +12,7 @@ export function whereSolicitudesVisibles(u: UsuarioSesion): Prisma.SolicitudWher
     OR: [
       { sedeId: { in: sedes } },
       { solicitanteId: u.id },
-      ...(esAprobador ? [{ area: { jefeId: u.id } }] : []),
+      ...(esAprobador ? [{ area: { OR: [{ jefeId: u.id }, { padre: { jefeId: u.id } }] } }] : []),
     ],
   };
 }
@@ -31,7 +31,7 @@ export async function aprobacionesPendientesDe(u: UsuarioSesion) {
       OR: [{ estado: "EN_APROBACION" }, { estadoPosterior: "PENDIENTE" }],
       ...(u.roles.some((r) => r.rol === "COMPRAS") ? {} : { solicitanteId: { not: u.id } }),
     },
-    include: { aprobaciones: true, sede: true, solicitante: { select: { nombre: true } }, area: true },
+    include: { aprobaciones: true, sede: true, solicitante: { select: { nombre: true } }, area: { include: { padre: true } } },
     orderBy: { enviadaEl: "asc" },
   });
   const res = [];

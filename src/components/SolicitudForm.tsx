@@ -87,7 +87,7 @@ export function SolicitudForm({
           <input className="input" type="date" name="fechaNecesaria" value={d.fechaNecesaria} onChange={(e) => set("fechaNecesaria", e.target.value)} />
         </div>
         <div>
-          <label className="label">Área</label>
+          <label className="label">Área o sector</label>
           <select className="input" name="areaId" value={d.areaId} onChange={(e) => { set("areaId", e.target.value); set("centroCostoId", ""); }} required>
             <option value="">Elegí…</option>
             {areas.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}

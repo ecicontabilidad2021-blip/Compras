@@ -13,6 +13,7 @@ import { ActionForm, Submit } from "@/components/forms";
 import { CALIFICACION } from "@/lib/evaluacion";
 import { Adjuntos, Comentarios, Historial } from "@/components/Documento";
 import { enviarAction, decidirAction, cancelarAction } from "@/app/actions/solicitudes";
+import { nombreArea } from "@/lib/areas";
 import {
   pedirCotizacionesAction, descartarCotizacionAction, adjudicarAction, emitirOCAction, cerrarAction, vincularItemAction,
 } from "@/app/actions/compras";
@@ -24,7 +25,7 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
   const s = await prisma.solicitud.findUnique({
     where: { id },
     include: {
-      sede: true, unidad: true, area: { include: { jefe: true } }, centroCosto: true, solicitante: true,
+      sede: true, unidad: true, area: { include: { jefe: true, padre: true } }, centroCosto: true, solicitante: true,
       items: { include: { producto: { include: { categoria: true } }, categoria: true } },
       aprobaciones: { include: { aprobador: true }, orderBy: [{ esPosterior: "asc" }, { ronda: "asc" }, { nivel: "asc" }] },
       cotizaciones: { include: { proveedor: { include: { evaluaciones: { where: { tipo: "DESEMPENO" }, orderBy: { periodo: "desc" }, take: 1 } } }, items: true }, orderBy: { pedidaEl: "asc" } },
@@ -120,7 +121,7 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
               <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                 <Field label="Sede">{s.sede.nombre}</Field>
                 <Field label="Unidad móvil">{s.unidad?.codigo}</Field>
-                <Field label="Área">{s.area.nombre}</Field>
+                <Field label="Área">{nombreArea(s.area)}</Field>
                 <Field label="Centro de costo">{s.centroCosto.codigo} · {s.centroCosto.nombre}</Field>
                 <Field label="Origen">{ORIGEN[s.origen]}</Field>
                 <Field label="Fecha necesaria">{fecha(s.fechaNecesaria)}</Field>

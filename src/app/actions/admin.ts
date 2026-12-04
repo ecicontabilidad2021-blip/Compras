@@ -181,12 +181,23 @@ export async function unidadAction(_: Resultado, f: FormData): Promise<Resultado
 
 export async function areaAction(_: Resultado, f: FormData): Promise<Resultado> {
   return guardarEstructura(f, "Area", async (_u, id) => {
-    const gerencia = (str(f, "gerencia") || "GERENTE_OPERACIONES") as Rol;
+    let gerencia = (str(f, "gerencia") || "GERENTE_OPERACIONES") as Rol;
     if (!(gerencia in GERENCIA_AREA)) throw new ErrorNegocio("Gerencia no válida.");
-    const data = { nombre: str(f, "nombre"), jefeId: str(f, "jefeId") || null, gerencia };
+    const padreId = str(f, "padreId") || null;
+    if (padreId) {
+      // Un sector forma parte de un área (no de otro sector) y depende de la misma gerencia que su área.
+      const padre = await prisma.area.findUnique({ where: { id: padreId } });
+      if (!padre || padre.padreId) throw new ErrorNegocio("Elegí un área (no un sector) para el sector.");
+      if (padre.id === id) throw new ErrorNegocio("Un área no puede ser sector de sí misma.");
+      if (id && (await prisma.area.count({ where: { padreId: id } }))) throw new ErrorNegocio("Esta área tiene sectores: no puede pasar a ser sector de otra.");
+      gerencia = padre.gerencia;
+    }
+    const data = { nombre: str(f, "nombre"), padreId, jefeId: str(f, "jefeId") || null, gerencia, activa: si(f, "activa") };
     if (!data.nombre) throw new ErrorNegocio("El nombre es obligatorio.");
-    return (id ? await prisma.area.update({ where: { id }, data }) : await prisma.area.create({ data })).id;
-  }, "Área guardada. El jefe y la gerencia rigen para las solicitudes que se envíen desde ahora.");
+    const guardada = id ? await prisma.area.update({ where: { id }, data }) : await prisma.area.create({ data });
+    if (!padreId) await prisma.area.updateMany({ where: { padreId: guardada.id }, data: { gerencia } }); // los sectores siguen a su área
+    return guardada.id;
+  }, "Guardado. El jefe y la gerencia rigen para las solicitudes que se envíen desde ahora.");
 }
 
 export async function centroCostoAction(_: Resultado, f: FormData): Promise<Resultado> {

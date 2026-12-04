@@ -133,7 +133,7 @@ export async function guardarSolicitud(u: UsuarioSesion, d: SolicitudInput, id?:
 export async function armarCircuito(tx: Tx, solicitudId: string, monto: number, opts: { ronda: number; esPosterior: boolean }) {
   const s = await tx.solicitud.findUniqueOrThrow({
     where: { id: solicitudId },
-    include: { area: true, centroCosto: true, items: { include: { producto: true } } },
+    include: { area: { include: { padre: true } }, centroCosto: true, items: { include: { producto: true } } },
   });
   const categorias = new Set(s.items.map((i) => i.producto?.categoriaId ?? i.categoriaId).filter(Boolean) as string[]);
   const reglas = await tx.reglaAprobacion.findMany({ where: { activa: true }, orderBy: { nivel: "asc" } });
@@ -146,8 +146,9 @@ export async function armarCircuito(tx: Tx, solicitudId: string, monto: number, 
   });
   if (!aplican.length) throw new ErrorNegocio("No hay reglas de aprobación configuradas para este monto.");
 
-  // Gerencia de la que depende el área: reemplaza al gerente de operaciones en las reglas y como reemplazo del jefe.
-  const gerencia: Rol = s.area.gerencia;
+  // Gerencia de la que depende el área (un sector usa la de su área): reemplaza al gerente de operaciones
+  // en las reglas y como reemplazo del jefe.
+  const gerencia: Rol = s.area.padre?.gerencia ?? s.area.gerencia;
   const creadas: Aprobacion[] = [];
   for (const r of aplican) {
     let roles: Rol[] = r.roles;
@@ -169,11 +170,12 @@ export async function armarCircuito(tx: Tx, solicitudId: string, monto: number, 
         nombre = `${r.nombre} (${resp ? "reemplazo" : "sin responsable cargado"}: GAF o Dirección)`;
       }
     } else if (roles.includes("JEFE_AREA")) {
-      const jefe = s.area.jefeId;
-      if (jefe && jefe !== s.solicitanteId) {
+      // Jefe del sector; si no tiene (o es quien pide), el jefe del área de la que forma parte.
+      const jefe = [s.area.jefeId, s.area.padre?.jefeId].find((j) => j && j !== s.solicitanteId);
+      if (jefe) {
         aprobadorId = jefe;
       } else {
-        // El jefe de área es el propio solicitante (o no hay jefe): aprueba la gerencia de la que depende el área,
+        // El jefe es el propio solicitante (o no hay jefe): aprueba la gerencia de la que depende el área,
         // salvo que esa gerencia ya apruebe en otro nivel que también aplica (Dirección o GAF arriba de $2.000.000).
         if (gerencia !== "GERENTE_OPERACIONES" && aplican.some((o) => o !== r && o.roles.includes(gerencia))) continue;
         roles = [gerencia];

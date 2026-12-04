@@ -6,6 +6,7 @@ import { cuitFmt, isoDate, parseDate } from "./format";
 import { facturacionActiva, tipoCambioVigente } from "./parametros";
 import { evaluacionesVencidas, criticasSinRespaldo } from "./pes03";
 import { lotesPorVencer, rangoVencimiento, sugerenciasReposicion } from "./stock";
+import { nombreArea } from "./areas";
 
 const DIA = 86_400_000;
 
@@ -205,7 +206,7 @@ export async function generarReporte(tipo: string, f: Filtro): Promise<Reporte |
     case "solicitudes": {
       const xs = await prisma.solicitud.findMany({
         where: { enviadaEl: periodo, ...sede("sedeId") },
-        include: { sede: true, unidad: true, area: true, centroCosto: true, solicitante: true },
+        include: { sede: true, unidad: true, area: { include: { padre: true } }, centroCosto: true, solicitante: true },
         orderBy: { enviadaEl: "asc" },
       });
       return {
@@ -217,7 +218,7 @@ export async function generarReporte(tipo: string, f: Filtro): Promise<Reporte |
           { key: "estado", header: "Estado", ancho: 18 }, { key: "estimado", header: "Monto estimado", tipo: "money" }, { key: "aprobado", header: "Monto aprobado", tipo: "money" },
         ],
         filas: xs.map((s) => ({
-          numero: s.numero, enviada: s.enviadaEl, sede: s.sede.nombre, unidad: s.unidad?.codigo ?? "", area: s.area.nombre, cc: `${s.centroCosto.codigo} ${s.centroCosto.nombre}`,
+          numero: s.numero, enviada: s.enviadaEl, sede: s.sede.nombre, unidad: s.unidad?.codigo ?? "", area: nombreArea(s.area), cc: `${s.centroCosto.codigo} ${s.centroCosto.nombre}`,
           solicitante: s.solicitante.nombre, prioridad: PRIORIDAD[s.prioridad], origen: ORIGEN[s.origen], estado: ESTADO_SOLICITUD[s.estado],
           estimado: Number(s.montoEstimado), aprobado: s.montoAprobado === null ? null : Number(s.montoAprobado),
         })),
