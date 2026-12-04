@@ -37,7 +37,7 @@ npm run build && npm start
 3. En **Settings → Environment Variables** agregá `AUTH_SECRET` (una clave larga al azar). Para emails, también las variables `SMTP_*` y `CRON_SECRET` (ver Email).
 4. **Deployments → Redeploy.** El build (`npm run vercel-build`) aplica las migraciones y, si la base está vacía, carga los datos de ejemplo. Nunca borra datos existentes.
 
-En Vercel los adjuntos se guardan en `/tmp` y se pierden cuando el servidor se reinicia, y cada archivo puede pesar hasta unos 4 MB: alcanza para probar; para producción hay que usar un almacenamiento externo (S3, R2 o Vercel Blob). El plan gratuito de Vercel es para uso no comercial; para usarlo en la operación real corresponde el plan Pro u otro hosting.
+Para que los adjuntos (presupuestos, recetas, facturas) no se pierdan, en el proyecto de Vercel andá a **Storage → Create Storage → Blob**, elegí acceso **Private** y conectalo al proyecto en todos los entornos; después **Redeploy**. Vercel agrega solo las credenciales (`BLOB_STORE_ID` / `BLOB_READ_WRITE_TOKEN`) y la app empieza a guardar ahí. Sin Blob store, en Vercel los adjuntos van a `/tmp` y se pierden cuando el servidor se reinicia. En Vercel cada archivo puede pesar hasta 4 MB. El plan gratuito de Vercel es para uso no comercial; para usarlo en la operación real corresponde el plan Pro u otro hosting.
 
 `npm run db:reset` borra todo, vuelve a crear las tablas y recarga los datos de ejemplo.
 
@@ -51,7 +51,7 @@ Si `SMTP_HOST` está vacío, los emails no se envían: se escriben en la consola
 
 ### Adjuntos
 
-Los archivos se guardan en la carpeta `uploads/` del servidor (máximo 10 MB por archivo). En producción conviene montarla en un disco persistente con backup.
+Si hay un Blob store de Vercel conectado (variables `BLOB_STORE_ID` o `BLOB_READ_WRITE_TOKEN`), los archivos se guardan ahí en modo privado: sólo se descargan desde la app, con sesión y permiso sobre el documento. Si no, se guardan en la carpeta `uploads/` del servidor (máximo 10 MB por archivo; 4 MB en Vercel). Los adjuntos que ya estaban en disco se siguen leyendo de disco.
 
 ## Usuarios de prueba
 
@@ -176,6 +176,21 @@ Una solicitud puede mezclar ítems **del catálogo** con ítems **genéricos**: 
 - Cualquier ítem (genérico o de catálogo) admite un **detalle / especificaciones** opcional: marca, medida, modelo, alcance del servicio. Se ve en la solicitud, el pedido de cotización por email, la carga de precios, la OC y su PDF, y la recepción.
 - **Compras puede vincularlos al catálogo** desde la solicitud: elegir un producto existente o *Crear en el catálogo* con los datos precargados. Al vincular se actualiza el histórico de precios y lo que se reciba desde ese momento entra al stock; lo recibido antes no (queda indicado en el historial).
 
+## Presupuestos y comparativa (a cargo de Compras)
+
+Menú **Presupuestos** (sólo Compras y Administrador): lista las solicitudes en curso con su comparativa, cuántos presupuestos tienen archivo y la justificación, con búsqueda por solicitud, ítem, proveedor o texto de la justificación.
+
+- **Cargar un presupuesto recibido**: en la solicitud, sección Cotizaciones → *Cargar presupuesto recibido*: proveedor + archivo (PDF o imagen; desde el celular se puede sacar una foto). Si el proveedor no tenía cotización se crea sola (sin mandar email) y se pasa a cargar los precios, que alimentan el cuadro comparativo. Cada cotización puede tener varios archivos; se ven en el cuadro (fila *Presupuesto*) y se abren en el navegador.
+- **Comparativa y justificación**: Compras define en cada solicitud, para cualquier tipo de compra:
+  - *Según el monto* (por defecto): se compara arriba de `MONTO_MIN_COTIZACIONES`, salvo Críticas.
+  - *Requiere comparativa*: se exige aunque el monto sea bajo.
+  - *No requiere comparativa*: con motivo (proveedor único, urgencia, monto menor, contrato vigente, service oficial, otro) y justificación obligatoria.
+  
+  Además hay un campo de justificación libre (por qué se elige ese proveedor) que queda en la solicitud y en el historial.
+- **Al adjudicar**, si la comparativa es requerida hacen falta al menos `MIN_COTIZACIONES` cotizaciones recibidas **y cada una con su presupuesto adjunto**. Si no es la más barata sigue pidiéndose la justificación de la elección.
+- En la **compra directa crítica** se puede adjuntar el presupuesto del proveedor.
+- El presupuesto de la cotización elegida no se puede quitar: queda como respaldo. Todo (carga, baja, cambios de comparativa) queda en la auditoría.
+
 ## Circuito de la solicitud
 
 Borrador → En aprobación → Aprobada → En cotización → Adjudicada → OC emitida → Recibida parcial → Recibida → Cerrada, con desvíos a Observada (vuelve al solicitante), Rechazada y Cancelada. Una **Crítica** salta la aprobación previa (Compra crítica en curso), permite compra directa y genera una aprobación posterior que se ratifica u objeta sin frenar la compra.
@@ -224,4 +239,4 @@ src/app/actions/          server actions
 ## Pendiente para las próximas fases
 
 - Facturación: notas de crédito y débito, facturas sin OC (servicios recurrentes), validación del CAE contra ARCA, retenciones de ganancias e IIBB al pagar.
-- Mejoras del MVP: partir una solicitud en varias OC (el modelo ya lo admite), bloquear OC a proveedores con habilitación vencida, almacenamiento de adjuntos en la nube.
+- Mejoras del MVP: partir una solicitud en varias OC (el modelo ya lo admite), bloquear OC a proveedores con habilitación vencida.

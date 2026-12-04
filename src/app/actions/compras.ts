@@ -11,6 +11,8 @@ import { prisma } from "@/lib/db";
 import { qty } from "@/lib/format";
 import { generarPdfOC } from "@/lib/pdf";
 import { ErrorNegocio } from "@/lib/solicitudes";
+import { adjuntarPresupuesto } from "@/lib/presupuestos";
+import { MAX_ADJUNTO, MAX_ADJUNTO_TEXTO, TIPOS_PRESUPUESTO, tipoPorNombre } from "@/lib/uploads";
 
 function leerCotizacion(f: FormData): CotizacionInput {
   const ids = f.getAll("itemId").map(String);
@@ -76,7 +78,15 @@ export async function compraDirectaAction(_: Resultado, f: FormData): Promise<Re
   const r = await ejecutar(async () => {
     const prov = str(f, "proveedorId");
     if (!prov) throw new ErrorNegocio("Elegí el proveedor.");
-    ocId = (await compraDirectaCritica(u, str(f, "solicitudId"), prov, leerCotizacion(f), str(f, "observaciones") || null)).id;
+    const a = f.get("archivo");
+    const file = a instanceof File && a.size > 0 ? a : null;
+    if (file) {
+      if (file.size > MAX_ADJUNTO) throw new ErrorNegocio(`El presupuesto supera los ${MAX_ADJUNTO_TEXTO}.`);
+      if (!TIPOS_PRESUPUESTO.includes(tipoPorNombre(file.name, file.type))) throw new ErrorNegocio("El presupuesto tiene que ser PDF o imagen.");
+    }
+    const oc = await compraDirectaCritica(u, str(f, "solicitudId"), prov, leerCotizacion(f), str(f, "observaciones") || null);
+    ocId = oc.id;
+    if (file && oc.cotizacionId) await adjuntarPresupuesto(u, oc.cotizacionId, file);
   });
   if (r?.error) return r;
   redirect(`/ordenes/${ocId}`);

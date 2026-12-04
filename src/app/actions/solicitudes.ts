@@ -1,8 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { requireUsuario } from "@/lib/auth";
 import { ejecutar, str, type Resultado } from "@/lib/actions";
 import {
@@ -77,8 +75,7 @@ export async function comentarAction(_: Resultado, f: FormData): Promise<Resulta
   return r;
 }
 
-const MAX = 10 * 1024 * 1024;
-import { UPLOAD_DIR } from "@/lib/uploads";
+import { MAX_ADJUNTO, MAX_ADJUNTO_TEXTO, guardarArchivo, nombreSeguro, tipoPorNombre } from "@/lib/uploads";
 
 export async function adjuntarAction(_: Resultado, f: FormData): Promise<Resultado> {
   const u = await requireUsuario();
@@ -86,16 +83,13 @@ export async function adjuntarAction(_: Resultado, f: FormData): Promise<Resulta
   const file = f.get("archivo");
   const r = await ejecutar(async () => {
     if (!(file instanceof File) || !file.size) throw new ErrorNegocio("Elegí un archivo.");
-    if (file.size > MAX) throw new ErrorNegocio("El archivo supera los 10 MB.");
+    if (file.size > MAX_ADJUNTO) throw new ErrorNegocio(`El archivo supera los ${MAX_ADJUNTO_TEXTO}.`);
     if (entidad === "Solicitud" && !(await puedeVerSolicitud(u, entidadId))) throw new ErrorNegocio("Sin permiso.");
-    const nombre = file.name.replace(/[^\w.\-áéíóúñÁÉÍÓÚÑ ]/g, "_").slice(0, 120);
-    const dir = path.join(UPLOAD_DIR, entidad, entidadId);
-    await mkdir(dir, { recursive: true });
-    const archivo = `${Date.now()}-${nombre}`;
-    await writeFile(path.join(dir, archivo), Buffer.from(await file.arrayBuffer()));
-    const a = await prisma.adjunto.create({
-      data: { entidad, entidadId, nombre, ruta: path.join(entidad, entidadId, archivo), tamano: file.size, subidoPorId: u.id },
-    });
+    if (entidad === "Cotizacion") throw new ErrorNegocio("Los presupuestos se cargan desde la sección Presupuestos.");
+    const nombre = nombreSeguro(file.name);
+    const tipo = tipoPorNombre(file.name, file.type);
+    const ruta = await guardarArchivo(entidad, entidadId, nombre, Buffer.from(await file.arrayBuffer()), tipo);
+    const a = await prisma.adjunto.create({ data: { entidad, entidadId, nombre, ruta, tipo, tamano: file.size, subidoPorId: u.id } });
     await auditar(prisma, { entidad, entidadId, usuarioId: u.id, accion: `Adjuntó ${nombre}`, detalle: { adjuntoId: a.id } });
   }, "Archivo adjuntado.");
   revalidatePath(str(f, "path"));

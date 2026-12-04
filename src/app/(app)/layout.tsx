@@ -23,6 +23,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/solicitudes", label: "Solicitudes" },
     { href: "/aprobaciones", label: "Aprobaciones", badge: pendientes },
   ];
+  if (u.roles.some((r) => r.rol === "COMPRAS" || r.rol === "ADMIN")) {
+    const aCotizar = await prisma.solicitud.count({ where: { estado: { in: ["APROBADA", "COMPRA_CRITICA", "EN_COTIZACION"] } } });
+    items.push({ href: "/presupuestos", label: "Presupuestos", badge: aCotizar });
+  }
   if (tieneRol(u, "COMPRAS", "ADMIN", "TESORERIA", "GERENTE_AF", "DIRECCION", "GERENTE_OPERACIONES", "DEPOSITO")) items.push({ href: "/ordenes", label: "Órdenes de compra" });
   if (tieneRol(u, "DEPOSITO", "ADMIN")) items.push({ href: "/recepciones", label: "Recepciones", badge: porRecibir });
   const conFacturas = await facturacionActiva();
