@@ -3,10 +3,13 @@ import { OpcionesCategoria } from "@/components/OpcionesCategoria";
 import { useMemo, useState } from "react";
 import { ActionForm, Submit } from "./forms";
 import type { Resultado } from "@/lib/actions";
+import { ROL } from "@/lib/labels";
 
 type Opcion = { id: string; nombre: string };
 type Unidad = { id: string; codigo: string; sedeId: string; tipo: string; estado: string };
-type Centro = { id: string; codigo: string; nombre: string; areaId: string; sedeId: string | null };
+type Centro = { id: string; codigo: string; nombre: string; areaId: string; sedeId: string | null; responsableId: string | null; responsable: string | null };
+type Area = { id: string; nombre: string; padreId: string | null; gerencia: string; jefeId: string | null; jefe: string | null };
+type Regla = { nombre: string; montoDesde: number; montoHasta: number | null; roles: string[] };
 type Producto = { id: string; codigo: string; descripcion: string; unidadMedida: string; precio: number | null; moneda: "ARS" | "USD"; controlado: string; categoria: string };
 type Categoria = { id: string; nombre: string; padreId: string | null; esServicio: boolean; exigeLote: boolean };
 type Item = { productoId: string | null; generico: boolean; categoriaId: string; descripcion: string; detalle: string; cantidad: string; unidadMedida: string; precioEstimado: string; moneda: "ARS" | "USD" };
@@ -29,13 +32,24 @@ const vacio = (generico = false): Item => ({ productoId: null, generico, categor
 const fmt = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(n);
 
 export function SolicitudForm({
-  action, sedes, unidades, areas, centros, productos, categorias, inicial, tipoCambio,
+  action, sedes, unidades, areas, centros, productos, categorias, inicial, tipoCambio, reglas, usuarioId,
 }: {
   action: (p: Resultado, f: FormData) => Promise<Resultado>;
-  sedes: Opcion[]; unidades: Unidad[]; areas: Opcion[]; centros: Centro[]; productos: Producto[]; categorias: Categoria[];
-  inicial: SolicitudInicial; tipoCambio: number | null;
+  sedes: Opcion[]; unidades: Unidad[]; areas: Area[]; centros: Centro[]; productos: Producto[]; categorias: Categoria[];
+  inicial: SolicitudInicial; tipoCambio: number | null; reglas: Regla[]; usuarioId: string;
 }) {
   const [d, setD] = useState(inicial);
+  // Dos desplegables: la gerencia/área y, si tiene, el sector. Lo que se guarda (areaId) es el sector o el área.
+  const inicialArea = areas.find((a) => a.id === inicial.areaId);
+  const [areaSel, setAreaSel] = useState(inicialArea ? inicialArea.padreId ?? inicialArea.id : "");
+  const raices = areas.filter((a) => !a.padreId);
+  const sectores = areas.filter((a) => a.padreId && a.padreId === areaSel);
+  const areaTieneCentros = centros.some((c) => c.areaId === areaSel);
+  const elegirArea = (id: string) => {
+    setAreaSel(id);
+    const tiene = areas.some((a) => a.padreId === id);
+    setD((x) => ({ ...x, areaId: tiene ? "" : id, centroCostoId: "" }));
+  };
   const [items, setItems] = useState<Item[]>(inicial.items.length ? inicial.items : [vacio()]);
   const set = (k: keyof SolicitudInicial, v: string) => setD((x) => ({ ...x, [k]: v }));
   const porTexto = useMemo(() => new Map(productos.map((p) => [`${p.codigo} – ${p.descripcion}`, p])), [productos]);
@@ -87,11 +101,24 @@ export function SolicitudForm({
           <input className="input" type="date" name="fechaNecesaria" value={d.fechaNecesaria} onChange={(e) => set("fechaNecesaria", e.target.value)} />
         </div>
         <div>
-          <label className="label">Área o sector</label>
-          <select className="input" name="areaId" value={d.areaId} onChange={(e) => { set("areaId", e.target.value); set("centroCostoId", ""); }} required>
+          <label className="label">Gerencia / área</label>
+          <select className="input" value={areaSel} onChange={(e) => elegirArea(e.target.value)} required>
             <option value="">Elegí…</option>
-            {areas.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+            {raices.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
           </select>
+        </div>
+        <div>
+          <label className="label">Sector</label>
+          <input type="hidden" name="areaId" value={d.areaId} />
+          {sectores.length ? (
+            <select className="input" value={d.areaId === areaSel ? "_area" : d.areaId} onChange={(e) => setD((x) => ({ ...x, areaId: e.target.value === "_area" ? areaSel : e.target.value, centroCostoId: "" }))} required>
+              <option value="">Elegí…</option>
+              {sectores.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+              {areaTieneCentros && <option value="_area">General del área</option>}
+            </select>
+          ) : (
+            <select className="input" disabled value=""><option value="">{areaSel ? "El área no tiene sectores" : "Elegí primero el área"}</option></select>
+          )}
         </div>
         <div>
           <label className="label">Centro de costo</label>
@@ -100,6 +127,7 @@ export function SolicitudForm({
             {centrosArea.map((c) => <option key={c.id} value={c.id}>{c.codigo} · {c.nombre}</option>)}
           </select>
         </div>
+        <LineaAutorizacion areas={areas} reglas={reglas} areaId={d.areaId} centro={centros.find((c) => c.id === d.centroCostoId)} monto={total} usuarioId={usuarioId} />
         <div>
           <label className="label">Origen</label>
           <select className="input" name="origen" value={d.origen} onChange={(e) => set("origen", e.target.value)}>
@@ -233,5 +261,53 @@ export function SolicitudForm({
         </button>
       </div>
     </ActionForm>
+  );
+}
+
+/**
+ * Vista previa de quién aprueba, con la misma lógica que el circuito (lib/solicitudes.ts → armarCircuito):
+ * jefe del sector (o del área), gerencia de la que depende el área desde $500.000 y Dirección/GAF arriba.
+ * Es orientativa: el circuito real se arma al enviar, con el monto y las reglas por categoría.
+ */
+function LineaAutorizacion({ areas, reglas, areaId, centro, monto, usuarioId }: {
+  areas: Area[]; reglas: Regla[]; areaId: string; centro?: Centro; monto: number; usuarioId: string;
+}) {
+  const area = areas.find((a) => a.id === areaId);
+  if (!area) return null;
+  const padre = area.padreId ? areas.find((a) => a.id === area.padreId) : undefined;
+  const gerencia = padre?.gerencia ?? area.gerencia;
+  const aplican = reglas.filter((r) => (r.montoDesde === 0 || monto > r.montoDesde) && (r.montoHasta === null || monto <= r.montoHasta));
+  const otraIncluye = (r: Regla, rol: string) => aplican.some((o) => o !== r && o.roles.includes(rol));
+  const roles = (rs: string[]) => rs.map((x) => ROL[x] ?? x).join(" o ");
+  const pasos: { nivel: string; quien: string }[] = [];
+  for (const r of aplican) {
+    let quien: string;
+    if (r.roles.includes("JEFE_AREA")) {
+      const jefe = [area, padre].find((a) => a?.jefeId && a.jefeId !== usuarioId);
+      if (jefe) quien = `${jefe.jefe} (jefe de ${jefe.nombre})`;
+      else if (gerencia !== "GERENTE_OPERACIONES" && otraIncluye(r, gerencia)) continue;
+      else quien = `${ROL[gerencia]} (reemplaza al jefe)`;
+    } else if (r.roles.includes("RESPONSABLE_CC")) {
+      quien = centro?.responsable && centro.responsableId !== usuarioId ? `${centro.responsable} (responsable del centro de costo)` : "Gerente de administración y finanzas o Dirección";
+    } else if (r.roles.includes("GERENTE_OPERACIONES") && gerencia !== "GERENTE_OPERACIONES") {
+      if (otraIncluye(r, gerencia)) continue;
+      quien = roles(r.roles.map((x) => (x === "GERENTE_OPERACIONES" ? gerencia : x)));
+    } else quien = roles(r.roles);
+    if (pasos.some((p) => p.quien === quien)) continue;
+    pasos.push({ nivel: r.nombre, quien });
+  }
+  const siguientes = reglas.filter((r) => r.montoDesde > 0 && monto <= r.montoDesde && !r.roles.includes("JEFE_AREA"));
+  return (
+    <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm sm:col-span-2 lg:col-span-3">
+      <p className="font-semibold text-sky-900">Línea de autorización · {padre ? `${padre.nombre} › ${area.nombre}` : area.nombre} · depende de {ROL[gerencia]}</p>
+      <ol className="mt-1 list-decimal pl-5 text-slate-700">
+        {pasos.map((p, i) => <li key={i}><span className="text-slate-500">{p.nivel}:</span> {p.quien}</li>)}
+      </ol>
+      {siguientes.length > 0 && (
+        <p className="mt-1 text-xs text-slate-500">
+          Si el monto supera {siguientes.map((r) => `${fmt(r.montoDesde)} (${r.roles.includes("GERENTE_OPERACIONES") ? ROL[gerencia] : roles(r.roles)})`).join(", ")}, se suma ese nivel.
+        </p>
+      )}
+    </div>
   );
 }

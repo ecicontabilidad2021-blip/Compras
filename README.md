@@ -149,7 +149,8 @@ Las áreas agrupan sectores, y los centros de costo se vinculan al sector (o al 
 | Comercial | Ventas, Ventas Corporativas, Licitaciones | Dirección |
 | Recursos Humanos, Calidad, Dirección Médica, Gerencia General | (sin sectores) | Dirección |
 
-- En la solicitud se elige el área o sector («Operaciones › Farmacia») y después el centro de costo de ese sector.
+- En la solicitud se elige primero la **gerencia / área** y después el **sector** (dos desplegables), y luego el centro de costo de ese sector. Debajo se muestra la **línea de autorización** que va a tener la solicitud (por ejemplo, Movilidad: jefe de Movilidad y, desde $500.000, el gerente de operaciones), calculada con las mismas reglas que el circuito.
+- Cada sector, y cada área sin sectores, tiene su centro de costo (migración `20261204140000_centros_por_sector`): el millar es el área y la centena el sector (Operaciones CC-1x00: Farmacia CC-1100, Movilidad CC-1200, Logística CC-1300, Operativa CC-1400, Sala de Radio CC-1500; Administración CC-2x00; Recursos Humanos CC-3000; Calidad CC-4000; Comercial CC-5x00; Dirección Médica CC-6000; Gerencia General CC-7000). Sólo se crean donde no había uno.
 - **Primer nivel:** aprueba el jefe del sector; si el sector no tiene jefe (o el jefe es quien pide), el jefe del área; si tampoco, la gerencia.
 - **Gerencia:** cada sector depende de la misma gerencia que su área (se cambia en el área y lo siguen sus sectores).
 - Técnicamente un sector es un registro de `Area` con `padreId`, así las solicitudes y centros de costo existentes siguen funcionando. La migración `20261204130000_areas_y_sectores` arma esta estructura reutilizando las áreas que ya existen por nombre (sin tildes ni mayúsculas) y crea las que faltan; no borra nada. Un área que ya no se use se desmarca como inactiva.

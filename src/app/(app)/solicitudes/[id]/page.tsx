@@ -13,7 +13,6 @@ import { ActionForm, Submit } from "@/components/forms";
 import { CALIFICACION } from "@/lib/evaluacion";
 import { Adjuntos, Comentarios, Historial } from "@/components/Documento";
 import { enviarAction, decidirAction, cancelarAction } from "@/app/actions/solicitudes";
-import { nombreArea } from "@/lib/areas";
 import {
   pedirCotizacionesAction, descartarCotizacionAction, adjudicarAction, emitirOCAction, cerrarAction, vincularItemAction,
 } from "@/app/actions/compras";
@@ -121,7 +120,8 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
               <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                 <Field label="Sede">{s.sede.nombre}</Field>
                 <Field label="Unidad móvil">{s.unidad?.codigo}</Field>
-                <Field label="Área">{nombreArea(s.area)}</Field>
+                <Field label="Gerencia / área">{s.area.padre?.nombre ?? s.area.nombre}</Field>
+                <Field label="Sector">{s.area.padre ? s.area.nombre : "—"}</Field>
                 <Field label="Centro de costo">{s.centroCosto.codigo} · {s.centroCosto.nombre}</Field>
                 <Field label="Origen">{ORIGEN[s.origen]}</Field>
                 <Field label="Fecha necesaria">{fecha(s.fechaNecesaria)}</Field>
