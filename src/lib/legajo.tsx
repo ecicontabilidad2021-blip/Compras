@@ -6,6 +6,7 @@ import { prisma } from "./db";
 import { getParametro } from "./parametros";
 import { cuitFmt, fecha, fechaHora, money, qty } from "./format";
 import { DECISION, ESTADO_CONTROL, ESTADO_PAGO, ESTADO_PRODUCTO, PRIORIDAD, TIPO_DIFERENCIA } from "./labels";
+import { nombreArea } from "./areas";
 
 const st = StyleSheet.create({
   page: { padding: 28, fontSize: 8.5, fontFamily: "Helvetica", color: "#0f172a" },
@@ -45,7 +46,7 @@ export async function generarLegajoPago(facturaId: string): Promise<{ pdf: Buffe
         include: {
           sedeEntrega: true,
           recepciones: { include: { items: { include: { ordenItem: true, lote: true } }, recibio: true, valido: true }, orderBy: { fecha: "asc" } },
-          solicitud: { include: { solicitante: true, sede: true, unidad: true, area: true, centroCosto: true, aprobaciones: { include: { aprobador: true }, orderBy: [{ ronda: "asc" }, { nivel: "asc" }] } } },
+          solicitud: { include: { solicitante: true, sede: true, unidad: true, area: { include: { padre: true } }, centroCosto: true, aprobaciones: { include: { aprobador: true }, orderBy: [{ ronda: "asc" }, { nivel: "asc" }] } } },
         },
       },
     },
@@ -75,7 +76,7 @@ export async function generarLegajoPago(facturaId: string): Promise<{ pdf: Buffe
         <View style={st.kv}>
           <Text>Pidió: <Text style={st.bold}>{s.solicitante.nombre}</Text></Text>
           <Text>Sede: {s.sede.nombre}{s.unidad ? ` · ${s.unidad.codigo}` : ""}</Text>
-          <Text>Área: {s.area.nombre}</Text>
+          <Text>Área: {nombreArea(s.area)}</Text>
           <Text>Centro de costo: {s.centroCosto.codigo} {s.centroCosto.nombre}</Text>
           <Text>Prioridad: {PRIORIDAD[s.prioridad]}</Text>
           <Text>Enviada: {fecha(s.enviadaEl)}</Text>

@@ -233,12 +233,18 @@ model UnidadMovil {
   updatedAt   DateTime     @updatedAt
 }
 
+/// Área (Operaciones, Administración…) o sector dentro de un área (Farmacia, Tesorería…): un sector tiene padreId.
+/// Los centros de costo y las solicitudes se vinculan al sector (o al área, si no tiene sectores).
 model Area {
   id          String        @id @default(cuid())
   nombre      String        @unique
+  padreId     String?       // área de la que forma parte (vacío = es un área)
+  padre       Area?         @relation("Sectores", fields: [padreId], references: [id])
+  sectores    Area[]        @relation("Sectores")
+  activa      Boolean       @default(true)
   jefeId      String?
   jefe        Usuario?      @relation("JefeArea", fields: [jefeId], references: [id])
-  gerencia    Rol           @default(GERENTE_OPERACIONES) // gerencia de la que depende: aprueba desde el nivel «Gerencia del área»
+  gerencia    Rol           @default(GERENTE_OPERACIONES) // gerencia de la que depende: aprueba desde el nivel «Gerencia del área». Los sectores usan la de su área.
   centros     CentroCosto[]
   solicitudes Solicitud[]
   createdAt   DateTime      @default(now())

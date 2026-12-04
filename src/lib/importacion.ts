@@ -11,6 +11,7 @@ import { CONDICION_IVA, CONTROLADO, ESTADO_PROVEEDOR, ESTADO_UNIDAD, GERENCIA_AR
 import { ROLES_GLOBALES } from "./permisos";
 import { isoDate } from "./format";
 import { CRITERIOS_DESEMPENO, CRITERIOS_INICIAL, calificacionDesempeno, calificacionInicial, periodoValido, sumar } from "./evaluacion";
+import { ordenarAreas } from "./areas";
 
 type Tx = Prisma.TransactionClient;
 
@@ -71,11 +72,12 @@ export const HOJAS: Hoja[] = [
   },
   {
     nombre: "Áreas",
-    para: "Áreas de la empresa. El jefe aprueba en el primer nivel las solicitudes del área; la gerencia de la que depende aprueba desde $500.000.",
+    para: "Áreas de la empresa y sus sectores (un sector lleva el área de la que forma parte). El jefe aprueba en el primer nivel (si el sector no tiene, el jefe del área); la gerencia de la que depende el área aprueba desde $500.000.",
     cols: [
-      { key: "nombre", header: "Nombre", req: true, ancho: 26, ayuda: "Ej.: Operaciones" },
+      { key: "nombre", header: "Nombre", req: true, ancho: 26, ayuda: "Ej.: Operaciones, o Farmacia si es un sector" },
+      { key: "padre", header: "Área (si es un sector)", ancho: 24, ref: ref("Áreas"), ayuda: "Ej.: Operaciones para el sector Farmacia. Vacío = es un área (o no se cambia)" },
       { key: "jefe", header: "Email del jefe", ancho: 30, ref: ref("Usuarios", "B"), ayuda: "Email de la hoja Usuarios. Vacío = aprueba la gerencia del área" },
-      { key: "gerencia", header: "Gerencia", ancho: 26, lista: Object.values(GERENCIA_AREA), ayuda: "De qué gerencia depende: aprueba desde $500.000. Vacío = Operaciones (o la que ya tenía)" },
+      { key: "gerencia", header: "Gerencia", ancho: 26, lista: Object.values(GERENCIA_AREA), ayuda: "De qué gerencia depende: aprueba desde $500.000. Vacío = Operaciones (o la que ya tenía). Los sectores usan la de su área" },
     ],
   },
   {
@@ -84,7 +86,7 @@ export const HOJAS: Hoja[] = [
     cols: [
       { key: "codigo", header: "Código", req: true, ancho: 12, ayuda: "Ej.: CC-101" },
       { key: "nombre", header: "Nombre", req: true, ancho: 34, ayuda: "Ej.: Operaciones – Base Godoy Cruz" },
-      { key: "area", header: "Área", req: true, ancho: 22, ref: ref("Áreas"), ayuda: "Nombre de la hoja Áreas" },
+      { key: "area", header: "Área", req: true, ancho: 22, ref: ref("Áreas"), ayuda: "Sector (o área sin sectores) de la hoja Áreas. Ej.: Farmacia" },
       { key: "sede", header: "Sede", ancho: 26, ref: ref("Sedes"), ayuda: "Nombre de la hoja Sedes. Vacío = no es de una sede en particular" },
       { key: "responsable", header: "Email del responsable", ancho: 30, ref: ref("Usuarios", "B"), ayuda: "Email de la hoja Usuarios. Vacío = aprueba GAF o Dirección" },
       { key: "activo", header: "Activo", ancho: 10, lista: SI_NO, ayuda: "Sí o No. Vacío = Sí" },
@@ -252,7 +254,7 @@ async function datosActuales(): Promise<Record<string, Fila[]>> {
     prisma.sede.findMany({ orderBy: [{ tipo: "asc" }, { nombre: "asc" }] }),
     prisma.unidadMovil.findMany({ include: { sede: true }, orderBy: { codigo: "asc" } }),
     prisma.usuario.findMany({ include: { roles: { include: { sede: true } } }, orderBy: { nombre: "asc" } }),
-    prisma.area.findMany({ include: { jefe: true }, orderBy: { nombre: "asc" } }),
+    prisma.area.findMany({ include: { jefe: true, padre: true }, orderBy: { nombre: "asc" } }),
     prisma.centroCosto.findMany({ include: { area: true, sede: true, responsable: true }, orderBy: { codigo: "asc" } }),
     prisma.categoria.findMany({ include: { padre: true }, orderBy: { nombre: "asc" } }),
     prisma.proveedor.findMany({ include: { categorias: true, contactos: { take: 1 }, evaluaciones: { orderBy: { periodo: "asc" } } }, orderBy: { razonSocial: "asc" } }),
@@ -267,7 +269,7 @@ async function datosActuales(): Promise<Record<string, Fila[]>> {
     Unidades: unidades.map((u) => ({ codigo: u.codigo, patente: u.dominio, tipo: u.tipo, sede: u.sede.nombre, estado: ESTADO_UNIDAD[u.estado] })),
     Usuarios: usuarios.map((u) => ({ nombre: u.nombre, email: u.email, cargo: u.cargo, contrasena: null, activo: siNo(u.activo) })),
     Roles: usuarios.flatMap((u) => u.roles.filter((r) => r.rol !== "RESPONSABLE_CC").map((r) => ({ email: u.email, rol: ROL[r.rol], sede: r.sede?.nombre ?? null }))),
-    Áreas: areas.map((a) => ({ nombre: a.nombre, jefe: a.jefe?.email ?? null, gerencia: GERENCIA_AREA[a.gerencia] ?? null })),
+    Áreas: ordenarAreas(areas).map((a) => ({ nombre: a.nombre, padre: a.padre?.nombre ?? null, jefe: a.jefe?.email ?? null, gerencia: GERENCIA_AREA[a.gerencia] ?? null })),
     "Centros de costo": ccs.map((c) => ({ codigo: c.codigo, nombre: c.nombre, area: c.area.nombre, sede: c.sede?.nombre ?? null, responsable: c.responsable?.email ?? null, activo: siNo(c.activo) })),
     Categorías: cats.map((c) => ({ nombre: c.nombre, padre: c.padre?.nombre ?? null, critica: siNo(c.esCritica), lote: siNo(c.exigeLote), servicio: siNo(c.esServicio) })),
     Proveedores: provs.map((p) => ({
@@ -693,6 +695,7 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
   const areas = new Map((await tx.area.findMany()).map((a) => [norm(a.nombre), a.id]));
   {
     const rep = repetidos();
+    const padres: [FilaLeida, string, string][] = [];
     for (const r of datos[hoja]) {
       const nombre = obligatorio(r, "nombre", "Nombre");
       const jefeId = usuarioDe(r, "jefe", "Jefe");
@@ -704,7 +707,23 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       if (id) await tx.area.update({ where: { id }, data: { nombre, jefeId, ...g } });
       else areas.set(norm(nombre), (await tx.area.create({ data: { nombre, jefeId, ...g } })).id);
       cuenta(!id);
+      const padre = txt(r.v.padre);
+      if (padre) padres.push([r, areas.get(norm(nombre))!, padre]);
     }
+    // Sectores: se vinculan a su área (que no puede ser a su vez un sector) y toman su gerencia.
+    const esSector = new Set(padres.map(([, id]) => id));
+    for (const [r, id, padre] of padres) {
+      const pid = areas.get(norm(padre));
+      if (!pid) { err(r.fila, `El área «${padre}» no existe: tiene que estar escrita igual que en la columna Nombre.`); continue; }
+      if (pid === id) { err(r.fila, "Un área no puede ser sector de sí misma."); continue; }
+      if (esSector.has(pid)) { err(r.fila, `«${padre}» es un sector: un sector tiene que formar parte de un área.`); continue; }
+      const p = await tx.area.findUniqueOrThrow({ where: { id: pid } });
+      if (p.padreId) { err(r.fila, `«${padre}» es un sector: un sector tiene que formar parte de un área.`); continue; }
+      await tx.area.update({ where: { id }, data: { padreId: pid, gerencia: p.gerencia } });
+    }
+    // Las áreas que tienen sectores se los pasan a su gerencia.
+    for (const a of await tx.area.findMany({ where: { padreId: null, sectores: { some: {} } } }))
+      await tx.area.updateMany({ where: { padreId: a.id }, data: { gerencia: a.gerencia } });
   }
 
   // --- Centros de costo ----------------------------------------------------

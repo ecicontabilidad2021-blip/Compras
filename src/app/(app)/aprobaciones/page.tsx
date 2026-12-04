@@ -4,6 +4,7 @@ import { aprobacionesPendientesDe } from "@/lib/consultas";
 import { fecha, money } from "@/lib/format";
 import { PageHeader, PrioridadBadge, Empty, Badge } from "@/components/ui";
 import { getParametroNum } from "@/lib/parametros";
+import { nombreArea } from "@/lib/areas";
 
 export default async function Aprobaciones() {
   const u = await requireUsuario();
@@ -27,7 +28,7 @@ export default async function Aprobaciones() {
                     {s.prioridad === "URGENTE" && horas > sla && <Badge color="bg-red-600 text-white">Vencida ({Math.floor(horas)} h)</Badge>}
                   </div>
                   <div className="mt-1 line-clamp-1 text-sm text-slate-600">{s.justificacion}</div>
-                  <div className="text-xs text-slate-500">{s.solicitante.nombre} · {s.sede.nombre} · {s.area.nombre} · enviada {fecha(s.enviadaEl)}</div>
+                  <div className="text-xs text-slate-500">{s.solicitante.nombre} · {s.sede.nombre} · {nombreArea(s.area)} · enviada {fecha(s.enviadaEl)}</div>
                 </div>
                 <div className="text-right">
                   <div className="font-bold">{money(s.montoEstimado)}</div>
