@@ -67,7 +67,7 @@ export async function Historial({ entidad, entidadId }: { entidad: string; entid
           const extra = (d.comentario || d.motivo || d.justificacion) as string | undefined;
           return (
             <li key={e.id} className="text-sm">
-              <span className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border-2 border-white bg-sky-600" />
+              <span className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border-2 border-white bg-brand-600" />
               <div className="text-xs text-slate-500">{fechaHora(e.createdAt)} · {e.usuario?.nombre ?? "Sistema"}</div>
               <div>{e.accion}</div>
               {e.estadoNuevo && e.estadoAnterior !== e.estadoNuevo && (

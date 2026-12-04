@@ -39,7 +39,7 @@ export default async function Recepciones() {
             const esperada = o.plazoEntregaDias != null ? new Date(o.emitidaEl.getTime() + o.plazoEntregaDias * 86_400_000) : null;
             const atrasada = esperada && diasHasta(esperada) < 0;
             return (
-              <Link key={o.id} href={`/ordenes/${o.id}`} className="card flex flex-col gap-1 hover:border-sky-400 sm:flex-row sm:items-center sm:justify-between">
+              <Link key={o.id} href={`/ordenes/${o.id}`} className="card flex flex-col gap-1 hover:border-brand-400 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="flex flex-wrap items-center gap-2"><b>{o.numero}</b><Badge>{ESTADO_OC[o.estado]}</Badge>{atrasada && <Badge color="bg-red-100 text-red-800">Atrasada</Badge>}</div>
                   <div className="text-sm text-slate-600">{o.proveedor.razonSocial} · {o._count.items} ítem(s) · {o.sedeEntrega.nombre}</div>

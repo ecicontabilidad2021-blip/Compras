@@ -16,7 +16,7 @@ export default async function Cuenta() {
         <div><label className="label">Repetí la nueva contraseña</label><input name="repetir" type="password" minLength={8} className="input" required autoComplete="new-password" /></div>
         <Submit>Cambiar contraseña</Submit>
       </ActionForm>
-      <p className="mt-4 text-sm text-slate-600">Los avisos por email se configuran en <Link href="/notificaciones" className="text-sky-700 underline">Notificaciones</Link>.</p>
+      <p className="mt-4 text-sm text-slate-600">Los avisos por email se configuran en <Link href="/notificaciones" className="text-brand-700 underline">Notificaciones</Link>.</p>
     </>
   );
 }

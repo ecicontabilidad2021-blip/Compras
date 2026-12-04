@@ -1,5 +1,6 @@
 // PDF de la orden de compra con @react-pdf/renderer.
-import { Document, Page, Text, View, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
+import { Document, Page, Text, View, Image, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
+import { LOGO_ECI_PNG, LOGO_ECI_ASPECTO } from "./logoPdf";
 import { prisma } from "./db";
 import { getParametro } from "./parametros";
 import { cuitFmt, fecha, money, qty } from "./format";
@@ -12,7 +13,7 @@ const st = StyleSheet.create({
   bold: { fontFamily: "Helvetica-Bold" },
   muted: { color: "#475569" },
   box: { border: "1pt solid #cbd5e1", borderRadius: 4, padding: 8, flex: 1 },
-  th: { backgroundColor: "#0369a1", color: "white", fontFamily: "Helvetica-Bold", padding: 4 },
+  th: { backgroundColor: "#008c32", color: "white", fontFamily: "Helvetica-Bold", padding: 4 },
   td: { padding: 4, borderBottom: "0.5pt solid #e2e8f0" },
 });
 
@@ -29,8 +30,10 @@ export async function generarPdfOC(ordenId: string): Promise<Buffer> {
   const doc = (
     <Document title={oc.numero} author={empresa}>
       <Page size="A4" style={st.page}>
-        <View style={[st.row, { justifyContent: "space-between", marginBottom: 12 }]}>
+        <View style={[st.row, { justifyContent: "space-between", marginBottom: 12, paddingBottom: 8, borderBottom: "2pt solid #ff7832" }]}>
           <View>
+            {/* eslint-disable-next-line jsx-a11y/alt-text */}
+            <Image src={LOGO_ECI_PNG} style={{ width: 34 * LOGO_ECI_ASPECTO, height: 34, marginBottom: 4 }} />
             <Text style={st.h1}>{empresa}</Text>
             <Text style={st.muted}>CUIT {cuit}</Text>
             <Text style={st.muted}>{domicilio}</Text>

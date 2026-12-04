@@ -1,5 +1,5 @@
 // Barras horizontales de una sola serie (magnitud). Color único, valores en tinta de texto.
-const AZUL = "#257de0";
+const AZUL = "#008c32"; // verde institucional ECI
 
 export function Barras({ datos, formato, vacio = "Sin datos en el período.", max: maxFijo }: {
   datos: { k: string; v: number; href?: string }[];

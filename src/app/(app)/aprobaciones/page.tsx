@@ -19,7 +19,7 @@ export default async function Aprobaciones() {
           {pend.map(({ aprobacion: a, solicitud: s }) => {
             const horas = s.enviadaEl ? (Date.now() - s.enviadaEl.getTime()) / 3_600_000 : 0;
             return (
-              <Link key={a.id} href={`/solicitudes/${s.id}`} className="card flex flex-col gap-2 hover:border-sky-400 sm:flex-row sm:items-center sm:justify-between">
+              <Link key={a.id} href={`/solicitudes/${s.id}`} className="card flex flex-col gap-2 hover:border-brand-400 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold">{s.numero}</span>

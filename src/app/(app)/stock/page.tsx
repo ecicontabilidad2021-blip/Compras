@@ -66,7 +66,7 @@ export default async function Stock({ searchParams }: { searchParams: Promise<Re
                       <Link className="link text-xs" href={`/stock/movimientos?sede=${f.sedeId}&producto=${f.productoId}`}>Movimientos</Link>
                       {editaNiveles(f.sedeId) && (
                         <details className="mt-1">
-                          <summary className="cursor-pointer text-xs text-sky-700">Niveles</summary>
+                          <summary className="cursor-pointer text-xs text-brand-700">Niveles</summary>
                           <ActionForm action={nivelesAction} className="mt-1 grid w-56 grid-cols-3 gap-1">
                             <input type="hidden" name="sedeId" value={f.sedeId} /><input type="hidden" name="productoId" value={f.productoId} />
                             <input name="minimo" type="number" step="any" min="0" defaultValue={Number(f.minimo)} className="input px-1 text-xs" title="Mínimo" placeholder="Mín." />
