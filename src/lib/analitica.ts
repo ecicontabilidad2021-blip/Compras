@@ -318,7 +318,7 @@ export async function generarReporte(tipo: string, f: Filtro): Promise<Reporte |
         filas: xs.map((l) => {
           const r = rangoVencimiento(l.lote!.vencimiento);
           return {
-            vence: l.lote!.vencimiento, estado: r === "VENCIDO" ? "Vencido" : r ? `≤ ${r} días` : "≤ 90 días", sede: l.sede.nombre, codigo: l.producto.codigo,
+            vence: l.lote!.vencimiento, estado: r === "VENCIDO" ? "Vencido" : r ? `Hasta ${r} días` : "Hasta 90 días", sede: l.sede.nombre, codigo: l.producto.codigo,
             producto: l.producto.descripcion, lote: l.lote!.numero, cantidad: Number(l.cantidad),
           };
         }),
