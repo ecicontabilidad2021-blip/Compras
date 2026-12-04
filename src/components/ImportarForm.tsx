@@ -55,7 +55,7 @@ export function ImportarForm({ action }: { action: Accion }) {
               Listo, se importaron {r.filas} filas.{r.reemplazo && <> Los datos de ejemplo se borraron. <a href="/login" className="font-semibold underline">Entrá de nuevo con tu usuario de la planilla</a>.</>}
             </div>
           ) : (
-            <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
+            <div className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900">
               La planilla está bien: {r.filas} filas sin errores. Todavía no se grabó nada; tocá <b>Importar</b> para cargarla.
             </div>
           )}

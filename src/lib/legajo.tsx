@@ -1,7 +1,8 @@
 // "Legajo de pago para el proveedor" (PES-03 6.4.2.1 F): en un solo PDF, la trazabilidad completa
 // de la compra que respalda el pago: solicitud y aprobaciones, OC, recepciones, factura con su
 // control de 3 vías y pagos.
-import { Document, Page, Text, View, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
+import { Document, Page, Text, View, Image, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
+import { LOGO_ECI_PNG, LOGO_ECI_ASPECTO } from "./logoPdf";
 import { prisma } from "./db";
 import { getParametro } from "./parametros";
 import { cuitFmt, fecha, fechaHora, money, qty } from "./format";
@@ -11,7 +12,7 @@ import { nombreArea } from "./areas";
 const st = StyleSheet.create({
   page: { padding: 28, fontSize: 8.5, fontFamily: "Helvetica", color: "#0f172a" },
   h1: { fontSize: 15, fontFamily: "Helvetica-Bold" },
-  h2: { fontSize: 10.5, fontFamily: "Helvetica-Bold", marginTop: 12, marginBottom: 4, color: "#0369a1" },
+  h2: { fontSize: 10.5, fontFamily: "Helvetica-Bold", marginTop: 12, marginBottom: 4, color: "#008c32" },
   muted: { color: "#475569" },
   bold: { fontFamily: "Helvetica-Bold" },
   row: { flexDirection: "row", borderBottom: "0.5pt solid #e2e8f0" },
@@ -60,8 +61,10 @@ export async function generarLegajoPago(facturaId: string): Promise<{ pdf: Buffe
   const doc = (
     <Document title={`Legajo de pago ${comprobante}`} author={empresa}>
       <Page size="A4" style={st.page}>
-        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", paddingBottom: 6, borderBottom: "2pt solid #ff7832" }}>
           <View>
+            {/* eslint-disable-next-line jsx-a11y/alt-text */}
+            <Image src={LOGO_ECI_PNG} style={{ width: 28 * LOGO_ECI_ASPECTO, height: 28, marginBottom: 4 }} />
             <Text style={st.h1}>Legajo de pago</Text>
             <Text style={st.muted}>{empresa} · CUIT {cuit} · PES-03 6.4.2.1 F</Text>
           </View>

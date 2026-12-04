@@ -41,7 +41,7 @@ export function Empty({ children }: { children: React.ReactNode }) {
 
 export function Alerta({ tipo = "info", children }: { tipo?: "info" | "warn" | "error" | "ok"; children: React.ReactNode }) {
   const c = {
-    info: "border-sky-200 bg-sky-50 text-sky-900",
+    info: "border-brand-200 bg-brand-50 text-brand-900",
     warn: "border-amber-200 bg-amber-50 text-amber-900",
     error: "border-red-200 bg-red-50 text-red-900",
     ok: "border-emerald-200 bg-emerald-50 text-emerald-900",

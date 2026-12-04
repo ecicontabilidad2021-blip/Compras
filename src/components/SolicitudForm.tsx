@@ -143,7 +143,7 @@ export function SolicitudForm({
               ["URGENTE", "Urgente", "Mismo circuito, aviso inmediato a los aprobadores."],
               ["CRITICA", "Crítica – unidad fuera de servicio", "Se compra ya y se aprueba después. Motivo obligatorio."],
             ].map(([v, t, desc]) => (
-              <label key={v} className={`cursor-pointer rounded-lg border p-3 text-sm ${d.prioridad === v ? (v === "CRITICA" ? "border-red-600 bg-red-50" : v === "URGENTE" ? "border-amber-500 bg-amber-50" : "border-sky-600 bg-sky-50") : "border-slate-200"}`}>
+              <label key={v} className={`cursor-pointer rounded-lg border p-3 text-sm ${d.prioridad === v ? (v === "CRITICA" ? "border-red-600 bg-red-50" : v === "URGENTE" ? "border-amber-500 bg-amber-50" : "border-brand-600 bg-brand-50") : "border-slate-200"}`}>
                 <input type="radio" name="prioridad" value={v} checked={d.prioridad === v} onChange={() => set("prioridad", v)} className="mr-2" />
                 <span className="font-semibold">{t}</span>
                 <span className="mt-1 block text-xs text-slate-600">{desc}</span>
@@ -180,7 +180,7 @@ export function SolicitudForm({
             <div key={idx} className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-12">
               <div className="col-span-2 flex flex-wrap items-center gap-1 sm:col-span-12">
                 <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 text-xs font-medium" role="group" aria-label="Tipo de ítem">
-                  <button type="button" onClick={() => cambiarModo(idx, false)} className={`px-3 py-1.5 ${!it.generico ? "bg-sky-700 text-white" : "bg-white text-slate-700"}`}>Del catálogo</button>
+                  <button type="button" onClick={() => cambiarModo(idx, false)} className={`px-3 py-1.5 ${!it.generico ? "bg-brand-700 text-white" : "bg-white text-slate-700"}`}>Del catálogo</button>
                   <button type="button" onClick={() => cambiarModo(idx, true)} className={`px-3 py-1.5 ${it.generico ? "bg-amber-600 text-white" : "bg-white text-slate-700"}`}>Genérico (sin código)</button>
                 </div>
                 {it.productoId ? (
@@ -298,8 +298,8 @@ function LineaAutorizacion({ areas, reglas, areaId, centro, monto, usuarioId }: 
   }
   const siguientes = reglas.filter((r) => r.montoDesde > 0 && monto <= r.montoDesde && !r.roles.includes("JEFE_AREA"));
   return (
-    <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm sm:col-span-2 lg:col-span-3">
-      <p className="font-semibold text-sky-900">Línea de autorización · {padre ? `${padre.nombre} › ${area.nombre}` : area.nombre} · depende de {ROL[gerencia]}</p>
+    <div className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm sm:col-span-2 lg:col-span-3">
+      <p className="font-semibold text-brand-900">Línea de autorización · {padre ? `${padre.nombre} › ${area.nombre}` : area.nombre} · depende de {ROL[gerencia]}</p>
       <ol className="mt-1 list-decimal pl-5 text-slate-700">
         {pasos.map((p, i) => <li key={i}><span className="text-slate-500">{p.nivel}:</span> {p.quien}</li>)}
       </ol>

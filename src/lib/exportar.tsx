@@ -1,6 +1,7 @@
 // Exportación de reportes a Excel (exceljs) y PDF (@react-pdf/renderer).
 import ExcelJS from "exceljs";
-import { Document, Page, Text, View, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
+import { Document, Page, Text, View, Image, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
+import { LOGO_ECI_PNG, LOGO_ECI_ASPECTO } from "./logoPdf";
 import type { Reporte, Columna } from "./analitica";
 import { fecha, money, qty, fechaHora, isoDate } from "./format";
 
@@ -47,7 +48,7 @@ const st = StyleSheet.create({
   h1: { fontSize: 13, fontFamily: "Helvetica-Bold" },
   muted: { color: "#475569", marginBottom: 8 },
   row: { flexDirection: "row", borderBottom: "0.5pt solid #e2e8f0" },
-  th: { flexDirection: "row", backgroundColor: "#0369a1", color: "white", fontFamily: "Helvetica-Bold" },
+  th: { flexDirection: "row", backgroundColor: "#008c32", color: "white", fontFamily: "Helvetica-Bold" },
   cell: { padding: 3 },
   foot: { position: "absolute", bottom: 12, left: 24, right: 24, flexDirection: "row", justifyContent: "space-between", color: "#64748b" },
 });
@@ -81,7 +82,11 @@ export async function reportePdf(r: Reporte, subtitulo: string, empresa: string)
   const doc = (
     <Document title={pdfSeguro(r.titulo)} author={pdfSeguro(empresa)}>
       <Page size="A4" orientation="landscape" style={st.page}>
-        <Text style={st.h1}>{pdfSeguro(`${empresa} · ${r.titulo}`)}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 4, paddingBottom: 4, borderBottom: "1.5pt solid #ff7832" }}>
+          {/* eslint-disable-next-line jsx-a11y/alt-text */}
+          <Image src={LOGO_ECI_PNG} style={{ width: 24 * LOGO_ECI_ASPECTO, height: 24 }} />
+          <Text style={st.h1}>{pdfSeguro(`${empresa} · ${r.titulo}`)}</Text>
+        </View>
         <Text style={st.muted}>{pdfSeguro(`${subtitulo} · ${r.filas.length} registros`)}</Text>
         <View style={st.th} fixed>
           {r.columnas.map((c, i) => <Text key={c.key} style={[st.cell, { width: w(i), textAlign: der(c) }]}>{pdfSeguro(c.header)}</Text>)}

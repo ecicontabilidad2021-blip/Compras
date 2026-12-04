@@ -1,14 +1,14 @@
+import Image from "next/image";
 import { ActionForm, Submit } from "@/components/forms";
 import { login } from "../actions/auth";
 
 export default function LoginPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-sky-800 to-slate-900 p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+    <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-brand-600 to-brand-900 p-4">
+      <div className="w-full max-w-sm rounded-2xl border-t-8 border-accent-500 bg-white p-6 shadow-xl">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-red-600 text-2xl font-bold text-white">+</div>
-          <h1 className="text-xl font-bold">Compras</h1>
-          <p className="text-sm text-slate-500">ECI Emergencias Médicas</p>
+          <Image src="/logo-emergencias.png" alt="ECI Emergencias" width={600} height={338} priority className="mx-auto mb-4 h-20 w-auto" />
+          <h1 className="text-xl font-bold text-brand-800">Sistema de Compras</h1>
         </div>
         <ActionForm action={login} className="space-y-4">
           <div>

@@ -35,7 +35,7 @@ export default async function Notificaciones() {
       {!ns.length ? <Empty>Sin notificaciones.</Empty> : (
         <div className="space-y-2">
           {ns.map((n) => (
-            <Link key={n.id} href={n.url ?? "#"} className={`card block ${n.leida ? "opacity-70" : "border-sky-300"}`}>
+            <Link key={n.id} href={n.url ?? "#"} className={`card block ${n.leida ? "opacity-70" : "border-brand-300"}`}>
               <div className="flex items-center justify-between gap-2">
                 <span className={n.leida ? "" : "font-semibold"}>{n.titulo}</span>
                 <span className="text-xs text-slate-500">{fechaHora(n.createdAt)}{ESTADO_EMAIL[n.emailEstado] && ` · ${ESTADO_EMAIL[n.emailEstado]}`}</span>

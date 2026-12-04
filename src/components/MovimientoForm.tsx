@@ -44,7 +44,7 @@ export function MovimientoForm({ action, sedes, todasSedes, productos, lotes, un
           <label className="label">Tipo de movimiento</label>
           <div className="grid gap-2 sm:grid-cols-3">
             {TIPOS.map(([v, t]) => (
-              <label key={v} className={`cursor-pointer rounded-lg border p-2 text-sm ${tipo === v ? "border-sky-600 bg-sky-50 font-semibold" : "border-slate-200"}`}>
+              <label key={v} className={`cursor-pointer rounded-lg border p-2 text-sm ${tipo === v ? "border-brand-600 bg-brand-50 font-semibold" : "border-slate-200"}`}>
                 <input type="radio" className="mr-2" checked={tipo === v} onChange={() => setTipo(v)} />{t}
               </label>
             ))}

@@ -37,7 +37,7 @@ export default async function Reposicion({ searchParams }: { searchParams: Promi
                       <td className="text-right font-semibold">{qty(s.cantidad)}</td>
                       <td className="text-right text-xs">{qty(s.minimo)} / {qty(s.puntoPedido)}</td>
                       <td className="text-right">{s.pedido ? qty(s.pedido) : "—"}</td>
-                      <td className="text-right font-semibold text-sky-800">{qty(s.sugerida)} {s.producto.unidadMedida}</td>
+                      <td className="text-right font-semibold text-brand-800">{qty(s.sugerida)} {s.producto.unidadMedida}</td>
                       <td className="text-right">{s.producto.ultimoPrecio ? money(Number(s.producto.ultimoPrecio) * s.sugerida) : "—"}</td>
                     </tr>
                   ))}
