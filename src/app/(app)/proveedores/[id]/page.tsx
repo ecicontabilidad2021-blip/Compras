@@ -10,6 +10,7 @@ import { ProveedorForm } from "@/components/ProveedorForm";
 import { Historial } from "@/components/Documento";
 import { contactoAction, documentoAction } from "@/app/actions/proveedores";
 import { desempenoProveedor, desempenoPeriodo, criticasSinRespaldo } from "@/lib/pes03";
+import { facturacionActiva } from "@/lib/parametros";
 import { EvaluacionForm } from "@/components/EvaluacionForm";
 import { CALIFICACION, COLOR_CALIFICACION, CRITERIOS_DESEMPENO, CRITERIOS_INICIAL, antiguedadPuntos, periodoAnterior, periodoDe, ultimoPeriodoCerrado } from "@/lib/evaluacion";
 
@@ -28,7 +29,7 @@ export default async function ProveedorDetalle({ params }: { params: Promise<{ i
   const categorias = await prisma.categoria.findMany({ orderBy: { nombre: "asc" } });
 
   // Desempeño de los últimos 12 meses (RI-12 "Validación de compras") y controles del PES-03.
-  const d = await desempenoProveedor(p.id);
+  const [d, conFacturas] = await Promise.all([desempenoProveedor(p.id), facturacionActiva()]);
   const cerrado = ultimoPeriodoCerrado();
   const actual = periodoDe(new Date());
   const desempenos = p.evaluaciones.filter((e) => e.tipo === "DESEMPENO");
@@ -62,12 +63,12 @@ export default async function ProveedorDetalle({ params }: { params: Promise<{ i
         {evalVencida && <Alerta tipo="warn">Falta la evaluación de desempeño del semestre {cerrado}{desempenos[0] ? ` (la última es de ${desempenos[0].periodo})` : " (nunca fue evaluado)"}. Abajo, en «Evaluaciones del comité», están los datos del semestre para hacerla.</Alerta>}
         <div>
           <h2 className="mb-2 text-sm font-semibold text-slate-600">Desempeño de los últimos 12 meses</h2>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className={`grid grid-cols-2 gap-3 ${conFacturas ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}>
             <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Órdenes de compra</div><div className="text-2xl font-bold">{d.ocs}</div><div className="text-xs text-slate-500">{money(d.monto)} con IVA</div></div>
             <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Entregas a tiempo</div><div className="text-2xl font-bold">{pct(d.pctATiempo)}</div><div className="text-xs text-slate-500">{d.aTiempo} de {d.entregas}{d.demoraPromedio !== null && ` · atraso prom. ${d.demoraPromedio.toFixed(1)} días`}</div></div>
             <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Rechazos en recepción</div><div className="text-2xl font-bold">{pct(d.pctRechazo, 1)}</div><div className="text-xs text-slate-500">{d.unidadesRechazadas} de {d.unidadesRecibidas + d.unidadesRechazadas} u.</div></div>
             <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Renglones no conformes</div><div className="text-2xl font-bold">{d.noConformes}</div><div className="text-xs text-slate-500">estado distinto de conforme</div></div>
-            <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Facturas con diferencias</div><div className="text-2xl font-bold">{d.facturasConDiferencias}</div><div className="text-xs text-slate-500">de {d.facturas} facturas</div></div>
+            {conFacturas && <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Facturas con diferencias</div><div className="text-2xl font-bold">{d.facturasConDiferencias}</div><div className="text-xs text-slate-500">de {d.facturas} facturas</div></div>}
           </div>
         </div>
 
@@ -147,7 +148,7 @@ export default async function ProveedorDetalle({ params }: { params: Promise<{ i
                   <div className="rounded-lg border border-slate-200 p-3">
                     <h3 className="text-sm font-semibold">Registrar evaluación de desempeño (semestral)</h3>
                     <p className="my-2 text-xs text-slate-500">
-                      Datos del semestre {periodoEval}: {dEval.ocs} OC, {dEval.entregas} entregas ({pct(dEval.pctATiempo)} a tiempo), {dEval.noConformes} renglones no conformes, {dEval.facturasConDiferencias} facturas con diferencias.
+                      Datos del semestre {periodoEval}: {dEval.ocs} OC, {dEval.entregas} entregas ({pct(dEval.pctATiempo)} a tiempo), {dEval.noConformes} renglones no conformes{conFacturas && `, ${dEval.facturasConDiferencias} facturas con diferencias`}.
                     </p>
                     <EvaluacionForm
                       proveedorId={p.id} tipo="DESEMPENO" periodo={periodoEval} periodos={periodos}

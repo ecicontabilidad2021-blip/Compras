@@ -95,6 +95,12 @@ Para probarlo: `farmacia@eci.test` (Casa Central) o `base.lasheras@eci.test` (ti
 
 ## Facturas, pagos, dashboard y reportes (fase 3)
 
+> **Módulo desactivado por defecto.** Por ahora la empresa no usa facturas y pagos en el sistema. Se prende y se apaga desde **Administración → Parámetros → «Módulo de facturas y pagos»** (clave `MODULO_FACTURACION`, valores `NO` / `SI`), sin redeploy.
+>
+> Con el módulo **apagado**: desaparece «Facturas y pagos» del menú y sus pantallas (`/facturas/...`) devuelven «no encontrada»; el legajo de pago y las acciones de carga, control y pago quedan bloqueados; el dashboard no muestra las etapas «Facturación» y «Pago» ni las alertas de pagos vencidos y facturas con diferencias; el reporte «Facturas y pagos» no se ofrece; el resumen diario no incluye pagos ni diferencias; y la ficha del proveedor no muestra «Facturas con diferencias». El circuito de compra termina en la recepción: la OC queda **Recibida** y Compras cierra la solicitud, igual que antes (nunca dependió de la factura).
+>
+> No se borra código ni datos: las tablas `Factura`, `Pago` y `DiferenciaControl` siguen en la base, y al prender el parámetro todo vuelve a aparecer tal cual. Para probar la fase 3 con los datos de ejemplo, prender el parámetro primero.
+
 - **Carga de factura contra la OC.** Tesorería elige la OC, carga tipo (A/B/C), punto de venta, número, fecha, CUIT, CAE, percepciones y, por renglón, cantidad, precio neto e IVA. No se puede cargar dos veces la misma factura del mismo proveedor.
 - **Control de 3 vías (OC – recepción – factura)** al guardar: CUIT igual al del proveedor, tipo de comprobante acorde a su condición de IVA (RI → A, monotributo → C), cantidad facturada no mayor a lo recibido menos lo ya facturado (también detecta lo facturado sin recibir) y precio dentro de la tolerancia contra la OC (parámetro `TOLERANCIA_PRECIO_FACTURA`, 1 %). Cada diferencia queda con lo esperado, lo facturado y el impacto en pesos.
 - **Diferencias:** bloquean el pago hasta que la GAF las aprueba con un motivo (tiene que ser alguien distinto de quien cargó la factura), o se anula la factura. Se avisa a la GAF y a Compras.

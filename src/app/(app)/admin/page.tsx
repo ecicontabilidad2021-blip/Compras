@@ -123,7 +123,9 @@ export default async function Admin() {
           <ActionForm action={parametrosAction} className="card space-y-2">
             <h2 className="h2">Parámetros</h2>
             {Object.entries(PARAMETROS_DEFAULT).map(([k, p]) => (
-              <div key={k}><label className="label">{p.descripcion}</label><input name={`p_${k}`} defaultValue={valor(k)} className="input" /></div>
+              <div key={k}><label className="label">{p.descripcion}</label>{p.opciones ? (
+                <select name={`p_${k}`} defaultValue={valor(k)} className="input">{Object.entries(p.opciones).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
+              ) : <input name={`p_${k}`} defaultValue={valor(k)} className="input" />}</div>
             ))}
             <Submit>Guardar parámetros</Submit>
           </ActionForm>

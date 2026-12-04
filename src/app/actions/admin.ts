@@ -110,7 +110,7 @@ export async function parametrosAction(_: Resultado, f: FormData): Promise<Resul
     }
     await auditar(prisma, { entidad: "Parametro", entidadId: "global", usuarioId: u.id, accion: "Editó parámetros" });
   }, "Parámetros guardados.");
-  revalidatePath("/admin");
+  revalidatePath("/", "layout"); // el interruptor de facturación cambia el menú de toda la app
   return r;
 }
 
