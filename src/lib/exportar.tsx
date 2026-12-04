@@ -52,12 +52,24 @@ const st = StyleSheet.create({
   foot: { position: "absolute", bottom: 12, left: 24, right: 24, flexDirection: "row", justifyContent: "space-between", color: "#64748b" },
 });
 
+// Las fuentes estándar del PDF (Helvetica) sólo tienen los caracteres de Windows-1252: los demás
+// salen ilegibles o rompen el renglón. Se reemplazan los conocidos y se descartan el resto (emojis, etc.).
+const WIN_ANSI_EXTRA = new Set("€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ");
+const REEMPLAZOS: Record<string, string> = { "≤": "<=", "≥": ">=", "≠": "<>", "→": "->", "←": "<-", "\u00a0": " ", "\u2009": " ", "\u202f": " ", "\u2011": "-", "\u2212": "-" };
+export const pdfSeguro = (s: string) =>
+  Array.from(s.replace(/\r\n?/g, "\n").replace(/\t/g, " "))
+    .map((ch) => REEMPLAZOS[ch] ?? (ch === "\n" || (ch >= " " && ch.charCodeAt(0) <= 0xff) || WIN_ANSI_EXTRA.has(ch) ? ch : ""))
+    .join("");
+// Un renglón que no entra en una hoja no puede ir "sin cortar": se recorta el texto de la celda.
+const MAX_CELDA = 400;
+
 const texto = (c: Columna, v: unknown) => {
   if (v === null || v === undefined || v === "") return "";
-  if (c.tipo === "money") return money(v as number);
-  if (c.tipo === "qty") return qty(v as number);
+  if (c.tipo === "money") return pdfSeguro(money(Number(v)));
+  if (c.tipo === "qty") return pdfSeguro(qty(Number(v)));
   if (c.tipo === "fecha") return fecha(v as Date);
-  return String(v);
+  const t = pdfSeguro(String(v));
+  return t.length > MAX_CELDA ? `${t.slice(0, MAX_CELDA)}…` : t;
 };
 
 export async function reportePdf(r: Reporte, subtitulo: string, empresa: string): Promise<Buffer> {
@@ -67,12 +79,12 @@ export async function reportePdf(r: Reporte, subtitulo: string, empresa: string)
   const der = (c: Columna) => (c.tipo === "money" || c.tipo === "qty" ? ("right" as const) : ("left" as const));
   const totales = r.totales?.length ? Object.fromEntries(r.totales.map((k) => [k, r.filas.reduce((a, f) => a + (Number(f[k]) || 0), 0)])) : null;
   const doc = (
-    <Document title={r.titulo} author={empresa}>
+    <Document title={pdfSeguro(r.titulo)} author={pdfSeguro(empresa)}>
       <Page size="A4" orientation="landscape" style={st.page}>
-        <Text style={st.h1}>{empresa} · {r.titulo}</Text>
-        <Text style={st.muted}>{subtitulo} · {r.filas.length} registros</Text>
+        <Text style={st.h1}>{pdfSeguro(`${empresa} · ${r.titulo}`)}</Text>
+        <Text style={st.muted}>{pdfSeguro(`${subtitulo} · ${r.filas.length} registros`)}</Text>
         <View style={st.th} fixed>
-          {r.columnas.map((c, i) => <Text key={c.key} style={[st.cell, { width: w(i), textAlign: der(c) }]}>{c.header}</Text>)}
+          {r.columnas.map((c, i) => <Text key={c.key} style={[st.cell, { width: w(i), textAlign: der(c) }]}>{pdfSeguro(c.header)}</Text>)}
         </View>
         {r.filas.map((f, j) => (
           <View key={j} style={st.row} wrap={false}>

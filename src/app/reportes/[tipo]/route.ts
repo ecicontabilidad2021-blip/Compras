@@ -5,6 +5,10 @@ import { fecha } from "@/lib/format";
 import { filtroDesde, generarReporte, puedeVerAnalitica, REPORTES } from "@/lib/analitica";
 import { reporteExcel, reportePdf } from "@/lib/exportar";
 
+// Los reportes largos en PDF pueden tardar más que el límite por defecto de Vercel.
+export const maxDuration = 60;
+export const runtime = "nodejs";
+
 export async function GET(req: Request, { params }: { params: Promise<{ tipo: string }> }) {
   const { tipo } = await params;
   const u = await getUsuario();
@@ -19,8 +23,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ tipo: st
   const empresa = await getParametro("EMPRESA_NOMBRE");
   const nombre = `${tipo}-${new Date().toISOString().slice(0, 10)}`;
   if (sp.formato === "pdf") {
-    const pdf = await reportePdf(r, partes.join(" · "), empresa);
-    return new Response(new Uint8Array(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${nombre}.pdf"` } });
+    try {
+      const pdf = await reportePdf(r, partes.join(" · "), empresa);
+      return new Response(new Uint8Array(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${nombre}.pdf"` } });
+    } catch (e) {
+      console.error(`Error al generar el PDF del reporte ${tipo}:`, e);
+      return new Response(`No se pudo generar el PDF del reporte. Probá con un período más corto o descargalo en Excel.\n\nDetalle: ${e instanceof Error ? e.message : String(e)}`, {
+        status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
+    }
   }
   const xlsx = await reporteExcel(r, partes.join(" · "), empresa);
   return new Response(new Uint8Array(xlsx), {
