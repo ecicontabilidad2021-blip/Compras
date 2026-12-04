@@ -6,6 +6,7 @@ import { PageHeader, Alerta } from "@/components/ui";
 import { ActionForm, Submit } from "@/components/forms";
 import { CamposCabecera, TablaPrecios } from "@/components/PreciosForm";
 import { compraDirectaAction } from "@/app/actions/compras";
+import { ACCEPT_PRESUPUESTO, MAX_ADJUNTO_TEXTO } from "@/lib/uploads";
 
 export default async function CompraDirecta({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -36,6 +37,10 @@ export default async function CompraDirecta({ params }: { params: Promise<{ id: 
             id: i.id, descripcion: i.descripcion, unidad: i.unidadMedida, cantidad: Number(i.cantidad),
             precio: i.precioEstimado ? Number(i.precioEstimado) : null, iva: 21,
           }))} />
+          <div>
+            <label className="label">Presupuesto del proveedor (PDF o imagen, opcional · hasta {MAX_ADJUNTO_TEXTO})</label>
+            <input type="file" name="archivo" accept={ACCEPT_PRESUPUESTO} className="input" />
+          </div>
           <textarea name="observaciones" className="input" rows={2} placeholder="Observaciones para el proveedor" />
           <div className="flex justify-end gap-2">
             <Link href={`/solicitudes/${s.id}`} className="btn-secondary">Volver</Link>

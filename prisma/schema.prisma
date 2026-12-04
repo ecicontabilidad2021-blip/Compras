@@ -466,6 +466,12 @@ model Solicitud {
   estadoPosterior    EstadoPosterior @default(NO_APLICA)
   enviadaEl          DateTime?
   aprobadaEl         DateTime?
+  /// Comparativa de presupuestos (la define Compras). null = según el monto (regla general).
+  comparativaRequerida Boolean?
+  /// Motivo por el que no se exige comparativa (proveedor único, urgencia, monto menor…).
+  motivoSinComparativa String?
+  /// Justificación de Compras sobre la comparativa y la elección del proveedor.
+  justificacionCompra  String?
   items              SolicitudItem[]
   aprobaciones       Aprobacion[]
   cotizaciones       Cotizacion[]
@@ -684,8 +690,9 @@ model Adjunto {
   entidad     String
   entidadId   String
   nombre      String
-  ruta        String
+  ruta        String  // "Entidad/id/archivo" en disco, o "blob:Entidad/id/archivo" en Vercel Blob
   tamano      Int
+  tipo        String? // content-type (application/pdf, image/jpeg…)
   subidoPorId String
   createdAt   DateTime @default(now())
 

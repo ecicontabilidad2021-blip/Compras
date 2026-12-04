@@ -8,6 +8,7 @@ import { getParametro, getParametroNum, tipoCambioVigente } from "./parametros";
 import { ErrorNegocio, armarCircuito } from "./solicitudes";
 import { rolesQueDeciden, tieneRol, type UsuarioSesion } from "./permisos";
 import { fecha, money, qty } from "./format";
+import { comparativaExigida } from "./presupuestos";
 
 type Tx = Prisma.TransactionClient;
 
@@ -158,8 +159,19 @@ export async function adjudicar(u: UsuarioSesion, cotizacionId: string, justific
 
     const recibidas = s.cotizaciones.filter((x) => x.estado === "RECIBIDA");
     const totalAdj = totalPesos(c, tc);
-    if (s.prioridad !== "CRITICA" && totalAdj > umbral && recibidas.length < minCot)
-      throw new ErrorNegocio(`Arriba de ${money(umbral)} hacen falta al menos ${minCot} cotizaciones recibidas (hay ${recibidas.length}).`);
+    // Comparativa: la define Compras en la solicitud; si no, rige el monto (el adjudicado o el estimado, el mayor).
+    const exigida = comparativaExigida({ ...s, montoEstimado: Math.max(totalAdj, Number(s.montoEstimado)) }, umbral);
+    if (exigida) {
+      if (recibidas.length < minCot)
+        throw new ErrorNegocio(`Esta compra requiere comparativa: hacen falta al menos ${minCot} cotizaciones recibidas (hay ${recibidas.length}). Si no corresponde comparar, registralo con su motivo en "Comparativa y justificación".`);
+      const conArchivo = await tx.adjunto.findMany({
+        where: { entidad: "Cotizacion", entidadId: { in: recibidas.map((x) => x.id) } }, select: { entidadId: true }, distinct: ["entidadId"],
+      });
+      if (conArchivo.length < minCot)
+        throw new ErrorNegocio(`Para la comparativa cargá el presupuesto (PDF o imagen) de al menos ${minCot} cotizaciones recibidas (hay ${conArchivo.length}).`);
+    } else if (s.comparativaRequerida === false && !s.justificacionCompra) {
+      throw new ErrorNegocio("Sin comparativa, cargá la justificación en \"Comparativa y justificación\".");
+    }
     const masBarata = Math.min(...recibidas.map((x) => totalPesos(x, tc)));
     if (totalAdj > masBarata + 0.01 && !justificacion.trim())
       throw new ErrorNegocio("No es la cotización más barata: escribí la justificación de la elección.");

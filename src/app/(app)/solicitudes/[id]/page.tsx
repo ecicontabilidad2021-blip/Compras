@@ -16,6 +16,10 @@ import { enviarAction, decidirAction, cancelarAction } from "@/app/actions/solic
 import {
   pedirCotizacionesAction, descartarCotizacionAction, adjudicarAction, emitirOCAction, cerrarAction, vincularItemAction,
 } from "@/app/actions/compras";
+import { registrarPresupuestoAction, definirComparativaAction } from "@/app/actions/presupuestos";
+import { comparativaExigida, presupuestosPorCotizacion, ESTADOS_PRESUPUESTO, MOTIVOS_SIN_COMPARATIVA } from "@/lib/presupuestos";
+import { LinksPresupuesto } from "@/components/Presupuestos";
+import { ACCEPT_PRESUPUESTO, MAX_ADJUNTO_TEXTO } from "@/lib/uploads";
 
 export default async function SolicitudDetalle({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -56,6 +60,14 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
         where: { estado: { in: ["APROBADO", "POTENCIAL"] }, id: { notIn: s.cotizaciones.map((c) => c.proveedorId) } },
         include: { categorias: true }, orderBy: { razonSocial: "asc" },
       })
+    : [];
+  // Presupuestos (PDF o imagen) y comparativa.
+  const archivos = await presupuestosPorCotizacion(s.cotizaciones.map((c) => c.id));
+  const exigida = comparativaExigida(s, umbral);
+  const editaComparativa = esCompras && (ESTADOS_PRESUPUESTO as readonly string[]).includes(s.estado);
+  const puedeRegistrar = esCompras && ["APROBADA", "COMPRA_CRITICA", "EN_COTIZACION"].includes(s.estado);
+  const provsPresupuesto = puedeRegistrar
+    ? await prisma.proveedor.findMany({ where: { estado: { in: ["APROBADO", "POTENCIAL"] } }, select: { id: true, razonSocial: true, estado: true }, orderBy: { razonSocial: "asc" } })
     : [];
   const sugeridos = proveedores.filter((p) => !categorias.length || p.categorias.some((c) => categorias.includes(c.id)));
   const otros = proveedores.filter((p) => !sugeridos.includes(p));
@@ -114,8 +126,8 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
           </div>
         ))}
 
-        <div className="grid gap-4 lg:grid-cols-3">
-          <div className="space-y-4 lg:col-span-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="min-w-0 space-y-4 lg:col-span-2">
             <div className="card">
               <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                 <Field label="Sede">{s.sede.nombre}</Field>
@@ -181,12 +193,16 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
             )}
 
             {/* ---------------- Cotizaciones ---------------- */}
-            {(s.cotizaciones.length > 0 || proveedores.length > 0) && (
+            {(s.cotizaciones.length > 0 || proveedores.length > 0 || puedeRegistrar) && (
               <div className="card overflow-x-auto" id="cotizaciones">
                 <h2 className="h2">Cotizaciones</h2>
-                {s.prioridad !== "CRITICA" && Number(s.montoEstimado) > umbral && (
-                  <p className="mb-2 text-xs text-slate-500">Monto superior a {money(umbral)}: se exigen al menos {minCot} cotizaciones recibidas para adjudicar.</p>
-                )}
+                <p className="mb-2 text-xs text-slate-500">
+                  {exigida
+                    ? <>Requiere comparativa: al menos {minCot} cotizaciones recibidas, cada una con su presupuesto (PDF o imagen), para adjudicar.{s.comparativaRequerida === null && ` (Monto superior a ${money(umbral)}.)`}</>
+                    : s.comparativaRequerida === false
+                      ? <>Sin comparativa: {s.motivoSinComparativa}.</>
+                      : <>No requiere comparativa por monto o prioridad. Igual podés cargar presupuestos para comparar.</>}
+                </p>
                 {vivas.length > 0 && (
                   <table className="tbl mb-4">
                     <thead>
@@ -220,6 +236,7 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
                       <tr><td>Total con IVA</td>{vivas.map((c) => <td key={c.id} className="text-right">{money(c.total, c.moneda)}</td>)}</tr>
                       <tr><td>Plazo de entrega</td>{vivas.map((c) => <td key={c.id} className="text-right">{c.plazoEntregaDias ?? "—"} días</td>)}</tr>
                       <tr><td>Condición de pago</td>{vivas.map((c) => <td key={c.id} className="text-right text-xs">{c.condicionPago ?? "—"}</td>)}</tr>
+                      <tr><td>Presupuesto</td>{vivas.map((c) => <td key={c.id} className="text-right"><LinksPresupuesto adjuntos={archivos.get(c.id) ?? []} /></td>)}</tr>
                       <tr><td>Validez</td>{vivas.map((c) => <td key={c.id} className="text-right">{c.validezDias ? `${c.validezDias} días` : "—"}</td>)}</tr>
                       <tr>
                         <td>Calificación del proveedor</td>
@@ -258,6 +275,10 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
                       <Badge color={c.estado === "ELEGIDA" ? "bg-emerald-100 text-emerald-800" : c.estado === "DESCARTADA" ? "bg-slate-100 text-slate-500" : c.estado === "RECIBIDA" ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800"}>{ESTADO_COTIZACION[c.estado]}</Badge>
                       <span>{c.proveedor.razonSocial}</span>
                       <span className="text-xs text-slate-500">pedida {fecha(c.pedidaEl)}</span>
+                      {(archivos.get(c.id)?.length ?? 0) > 0
+                        ? <a className="link text-xs" href={`/adjuntos/${archivos.get(c.id)![0].id}?ver=1`} target="_blank" rel="noopener">📎 {archivos.get(c.id)!.length === 1 ? "presupuesto" : `${archivos.get(c.id)!.length} archivos`}</a>
+                        : c.estado !== "DESCARTADA" && <span className="text-xs text-amber-700">sin presupuesto</span>}
+                      {esCompras && c.estado !== "DESCARTADA" && editaComparativa && <Link href={`/cotizaciones/${c.id}`} className="link text-xs">Archivos</Link>}
                       {esCompras && s.estado === "EN_COTIZACION" && c.estado !== "ELEGIDA" && c.estado !== "DESCARTADA" && (
                         <>
                           <Link href={`/cotizaciones/${c.id}`} className="link text-xs">{c.estado === "PEDIDA" ? "Cargar precios" : "Editar precios"}</Link>
@@ -272,8 +293,30 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
                   ))}
                 </ul>
 
+                {puedeRegistrar && provsPresupuesto.length > 0 && (
+                  <details className="mb-3 rounded-lg border border-slate-200 p-3" open={s.cotizaciones.length === 0}>
+                    <summary className="cursor-pointer text-sm font-semibold">Cargar presupuesto recibido (PDF o imagen)</summary>
+                    <ActionForm action={registrarPresupuestoAction} className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                      <input type="hidden" name="solicitudId" value={s.id} />
+                      <div>
+                        <label className="label">Proveedor</label>
+                        <select name="proveedorId" className="input" required defaultValue="">
+                          <option value="">Elegí…</option>
+                          {provsPresupuesto.map((p) => <option key={p.id} value={p.id}>{p.razonSocial}{p.estado === "POTENCIAL" ? " (potencial)" : ""}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="label">Archivo (hasta {MAX_ADJUNTO_TEXTO})</label>
+                        <input type="file" name="archivo" accept={ACCEPT_PRESUPUESTO} className="input" required />
+                      </div>
+                      <Submit>Cargar</Submit>
+                    </ActionForm>
+                    <p className="mt-2 text-xs text-slate-500">Desde el celular podés sacarle una foto al presupuesto. Después se cargan los precios para el cuadro comparativo. Si el proveedor no está, dalo de alta en <Link href="/proveedores/nuevo" className="link">Proveedores</Link>.</p>
+                  </details>
+                )}
+
                 {proveedores.length > 0 && (
-                  <details className="rounded-lg border border-slate-200 p-3" open={s.cotizaciones.length === 0}>
+                  <details className="rounded-lg border border-slate-200 p-3" open={s.cotizaciones.length === 0 && !puedeRegistrar}>
                     <summary className="cursor-pointer text-sm font-semibold">Pedir cotización a proveedores</summary>
                     <ActionForm action={pedirCotizacionesAction} className="mt-3 space-y-2">
                       <input type="hidden" name="solicitudId" value={s.id} />
@@ -290,6 +333,40 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
                       <Submit>Pedir cotización</Submit>
                     </ActionForm>
                   </details>
+                )}
+              </div>
+            )}
+
+            {/* ---------------- Comparativa y justificación ---------------- */}
+            {(editaComparativa || s.justificacionCompra || s.comparativaRequerida !== null) && (
+              <div className="card" id="comparativa">
+                <h2 className="h2">Comparativa y justificación</h2>
+                {editaComparativa ? (
+                  <ActionForm action={definirComparativaAction} className="space-y-3" mostrarOk>
+                    <input type="hidden" name="solicitudId" value={s.id} />
+                    <fieldset className="space-y-1 text-sm">
+                      <label className="flex items-start gap-2"><input type="radio" name="modo" value="AUTO" defaultChecked={s.comparativaRequerida === null} className="mt-1" /> <span>Según el monto <span className="text-slate-500">(se compara arriba de {money(umbral)}, salvo compras Críticas)</span></span></label>
+                      <label className="flex items-start gap-2"><input type="radio" name="modo" value="SI" defaultChecked={s.comparativaRequerida === true} className="mt-1" /> <span>Requiere comparativa <span className="text-slate-500">(al menos {minCot} presupuestos, cualquiera sea el monto)</span></span></label>
+                      <label className="flex items-start gap-2"><input type="radio" name="modo" value="NO" defaultChecked={s.comparativaRequerida === false} className="mt-1" /> <span>No requiere comparativa <span className="text-slate-500">(indicar motivo y justificación)</span></span></label>
+                    </fieldset>
+                    <div>
+                      <label className="label">Motivo si no se compara</label>
+                      <select name="motivo" className="input" defaultValue={s.motivoSinComparativa ?? ""}>
+                        <option value="">—</option>
+                        {MOTIVOS_SIN_COMPARATIVA.map((m) => <option key={m} value={m}>{m}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="label">Justificación</label>
+                      <textarea name="justificacion" className="input" rows={3} defaultValue={s.justificacionCompra ?? ""} placeholder="Por qué se elige este proveedor o por qué no se comparan presupuestos (precio, plazo, calidad, exclusividad, urgencia…)" />
+                    </div>
+                    <Submit className="btn-secondary">Guardar</Submit>
+                  </ActionForm>
+                ) : (
+                  <div className="space-y-1 text-sm">
+                    <p><b>Comparativa:</b> {exigida ? "requerida" : s.comparativaRequerida === false ? `no requerida (${s.motivoSinComparativa})` : "no requerida por monto"}</p>
+                    {s.justificacionCompra && <p className="whitespace-pre-line"><b>Justificación:</b> {s.justificacionCompra}</p>}
+                  </div>
                 )}
               </div>
             )}
@@ -347,7 +424,7 @@ export default async function SolicitudDetalle({ params }: { params: Promise<{ i
             <Comentarios entidad="Solicitud" entidadId={s.id} path={path} />
           </div>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <div className="card">
               <h2 className="h2">Circuito de aprobación</h2>
               {!s.aprobaciones.length ? <p className="text-sm text-slate-500">Se arma al enviar la solicitud.</p> : (
