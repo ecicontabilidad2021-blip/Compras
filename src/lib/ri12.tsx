@@ -1,41 +1,44 @@
-// Registro RI-12 «Evaluación de proveedores» (sistema de calidad) en PDF, con el mismo formato que la
-// planilla: tres proveedores por hoja, agrupados por rubro. Cada hoja A4 lleva dos páginas del registro:
-// la de datos y puntuación inicial, y la de evaluación de desempeño con el historial de observaciones.
-import { Document, Page, Text, View, Image, StyleSheet, renderToBuffer } from "@react-pdf/renderer";
-import type { Prisma } from "@prisma/client";
+// Registro RI-12 «Evaluación de proveedores» (sistema de calidad) en PDF: una ficha A4 por proveedor,
+// con la imagen institucional de ECI (Manual de marca 2023: verde #008C32, naranja #FF7832, Montserrat).
+// Cada ficha lleva los datos del proveedor, la evaluación inicial (12 criterios, puntaje "P"),
+// la última evaluación de desempeño del año y el historial de observaciones del comité.
+import { Document, Page, Text, View, Image, StyleSheet, Font, renderToBuffer } from "@react-pdf/renderer";
+import type { Calificacion, Prisma } from "@prisma/client";
 import { LOGO_ECI_PNG, LOGO_ECI_ASPECTO } from "./logoPdf";
+import { MONTSERRAT_BOLD, MONTSERRAT_REGULAR, MONTSERRAT_SEMIBOLD } from "./fuentesPdf";
 import { prisma } from "./db";
 import { idsConHijas } from "./categorias";
-import { CALIFICACION, CRITERIOS_DESEMPENO, CRITERIOS_INICIAL } from "./evaluacion";
+import { CALIFICACION, CRITERIOS_DESEMPENO, CRITERIOS_INICIAL, etiquetaPeriodo, RANGOS_DESEMPENO, RANGOS_INICIAL } from "./evaluacion";
 import { pdfSeguro } from "./exportar";
-import { fecha } from "./format";
+import { cuitFmt, fecha } from "./format";
+import { CONDICION_IVA, ESTADO_PROVEEDOR } from "./labels";
+
+Font.register({
+  family: "Montserrat",
+  fonts: [
+    { src: MONTSERRAT_REGULAR, fontWeight: 400 },
+    { src: MONTSERRAT_SEMIBOLD, fontWeight: 600 },
+    { src: MONTSERRAT_BOLD, fontWeight: 700 },
+  ],
+});
+Font.registerHyphenationCallback((palabra) => [palabra]);
 
 export type ProveedorRI12 = {
-  nombre: string;
+  rubro: string;
+  nombre: string; razonSocial: string; cuit: string; condicionIva: string; estado: string; critico: boolean;
   domicilio: string; localidad: string; cp: string; telefono: string; fax: string; mail: string; contacto: string;
-  inicial: { criterios: Record<string, number>; total: number | null; requiereVisita: boolean | null; calificacion: string } | null;
   anioAlta: number | null;
-  desempeno: { criterios: Record<string, number>; total: number | null } | null;
+  inicial: { periodo: string; criterios: Record<string, number>; total: number | null; requiereVisita: boolean | null; calificacion: Calificacion | null } | null;
+  desempeno: { periodo: string; criterios: Record<string, number>; total: number | null; calificacion: Calificacion | null } | null;
   historial: { texto: string; anio: string }[];
 };
-export type GrupoRI12 = { rubro: string; proveedores: ProveedorRI12[] };
 export type EncabezadoRI12 = { anio: number; registro: string; version: string; fechaVersion: string; fechaInforme: Date; empresa: string };
 
-/** Etiquetas tal como figuran en el registro (mismo orden que CRITERIOS_INICIAL). */
-const ETIQUETAS_INICIAL: Record<string, string> = {
-  antiguedad: "1- Antigüedad", sgc: "2- Posee S.G.C.?", calidad: "3- Calidad del Producto", disponibilidad: "4- Disponib Prod",
-  precio: "5- Precio", condicionesPago: "6- Condiciones de Pago", actitud: "7- Actitud", rapidez: "8- Rapidez de respuesta",
-  entrega: "9- Entrega a domicilio", experiencia: "10- Experiencia", instalaciones: "11- Instalaciones", referencias: "12- Referencias",
-};
-const ETIQUETAS_DESEMPENO: Record<string, string> = { calidad: "Calidad", precio: "Precio", condicionesPago: "Condiciones de Pago", actitud: "Actitud" };
-
-const POR_HOJA = 3;
-
 /**
- * Proveedores agrupados por rubro, de a tres. Sin filtro de estado quedan afuera los dados de baja.
- * Con filtro de categoría, cada proveedor va en el rubro filtrado que provee; sin filtro, en su primer rubro.
+ * Proveedores ordenados por rubro y nombre. Sin filtro de estado quedan afuera los dados de baja.
+ * Con filtro de categoría, el rubro es el filtrado que provee; sin filtro, su primer rubro.
  */
-export async function datosRI12(f: { anio: number; categoriaId?: string; proveedorId?: string; critico?: boolean; estado?: string }): Promise<GrupoRI12[]> {
+export async function datosRI12(f: { anio: number; categoriaId?: string; proveedorId?: string; critico?: boolean; estado?: string }): Promise<ProveedorRI12[]> {
   const idsCat = f.categoriaId ? new Set(await idsConHijas(f.categoriaId)) : null;
   const where: Prisma.ProveedorWhereInput = {
     ...(f.proveedorId ? { id: f.proveedorId } : f.estado ? { estado: f.estado as never } : { estado: { not: "BAJA" } }),
@@ -46,196 +49,277 @@ export async function datosRI12(f: { anio: number; categoriaId?: string; proveed
     where, orderBy: { razonSocial: "asc" },
     include: { categorias: { orderBy: { nombre: "asc" } }, contactos: true, evaluaciones: { where: { periodo: { lte: `${f.anio}-S2` } }, orderBy: { periodo: "asc" } } },
   });
-  const grupos = new Map<string, ProveedorRI12[]>();
-  for (const p of provs) {
-    const rubro = (idsCat ? p.categorias.find((c) => idsCat.has(c.id)) : p.categorias[0])?.nombre ?? "Sin rubro";
+  const filas = provs.map((p): ProveedorRI12 => {
     const ini = p.evaluaciones.filter((e) => e.tipo === "INICIAL").at(-1);
     const des = p.evaluaciones.filter((e) => e.tipo === "DESEMPENO").at(-1);
     const c = p.contactos[0];
-    const fila: ProveedorRI12 = {
-      nombre: p.nombreFantasia || p.razonSocial,
+    return {
+      rubro: (idsCat ? p.categorias.find((x) => idsCat.has(x.id)) : p.categorias[0])?.nombre ?? "Sin rubro",
+      nombre: p.nombreFantasia || p.razonSocial, razonSocial: p.razonSocial, cuit: cuitFmt(p.cuit), condicionIva: CONDICION_IVA[p.condicionIva] ?? "",
+      estado: ESTADO_PROVEEDOR[p.estado] ?? p.estado, critico: p.esCritico,
       domicilio: p.domicilio ?? "", localidad: p.localidad ?? "", cp: p.codigoPostal ?? "", telefono: p.telefono ?? "", fax: p.fax ?? "",
-      mail: p.emailOC || c?.email || "", contacto: c ? [c.nombre, c.telefono].filter(Boolean).join(" · ") : "",
-      inicial: ini ? { criterios: (ini.criterios as Record<string, number> | null) ?? {}, total: ini.total, requiereVisita: ini.requiereVisita, calificacion: ini.calificacion ? CALIFICACION[ini.calificacion].toUpperCase() : "" } : null,
+      mail: p.emailOC || c?.email || "", contacto: c ? [c.nombre, c.cargo, c.telefono].filter(Boolean).join(" · ") : "",
       anioAlta: p.anioAlta,
-      desempeno: des ? { criterios: (des.criterios as Record<string, number> | null) ?? {}, total: des.total } : null,
+      inicial: ini ? { periodo: ini.periodo, criterios: (ini.criterios as Record<string, number> | null) ?? {}, total: ini.total, requiereVisita: ini.requiereVisita, calificacion: ini.calificacion } : null,
+      desempeno: des ? { periodo: des.periodo, criterios: (des.criterios as Record<string, number> | null) ?? {}, total: des.total, calificacion: des.calificacion } : null,
       historial: p.evaluaciones.filter((e) => e.observaciones?.trim()).map((e) => ({ texto: e.observaciones!.trim(), anio: e.periodo.slice(0, 4) })),
     };
-    grupos.set(rubro, [...(grupos.get(rubro) ?? []), fila]);
-  }
-  const res: GrupoRI12[] = [];
-  for (const rubro of [...grupos.keys()].sort((a, b) => a.localeCompare(b, "es"))) {
-    const lista = grupos.get(rubro)!;
-    for (let i = 0; i < lista.length; i += POR_HOJA) res.push({ rubro, proveedores: lista.slice(i, i + POR_HOJA) });
-  }
-  return res;
+  });
+  return filas.sort((a, b) => a.rubro.localeCompare(b.rubro, "es") || a.nombre.localeCompare(b.nombre, "es"));
 }
 
 // ---------------------------------------------------------------------------
 // PDF
 // ---------------------------------------------------------------------------
 
-const NEGRO = "#000000";
-const AZUL = "#9bc2e6";
-const FILA = 10.5;
-const W_ROT = 62; // rótulo de sección (DATOS, PUNTUACIÓN...)
-const W_CAMPO = 84;
+const VERDE = "#008c32";
+const VERDE_OSC = "#005f22";
+const VERDE_CLARO = "#ebf7ef";
+const NARANJA = "#ff7832";
+const GRIS = "#64748b";
+const LINEA = "#cbd5e1";
+const TINTA = "#1e293b";
+
+const COLOR_CALIF: Record<Calificacion, { fondo: string; texto: string }> = {
+  EXCELENTE: { fondo: VERDE, texto: "#ffffff" },
+  APTO: { fondo: "#cdebd7", texto: VERDE_OSC },
+  APTO_SEGUIMIENTO: { fondo: "#ffe4d3", texto: "#9a3c12" },
+  NO_APTO: { fondo: "#fee2e2", texto: "#991b1b" },
+};
+
+/** Etiquetas tal como figuran en el registro. */
+const ETIQUETAS_INICIAL: Record<string, string> = {
+  antiguedad: "Antigüedad", sgc: "Posee S.G.C.", calidad: "Calidad del producto", disponibilidad: "Disponibilidad del producto",
+  precio: "Precio", condicionesPago: "Condiciones de pago", actitud: "Actitud", rapidez: "Rapidez de respuesta",
+  entrega: "Entrega a domicilio", experiencia: "Experiencia", instalaciones: "Instalaciones", referencias: "Referencias",
+};
 
 const st = StyleSheet.create({
-  page: { paddingVertical: 30, paddingHorizontal: 48, fontSize: 7, fontFamily: "Helvetica", color: NEGRO },
+  page: { paddingTop: 28, paddingBottom: 26, paddingHorizontal: 34, fontSize: 8, fontFamily: "Montserrat", color: TINTA },
+  marco: { flexGrow: 1, border: `1pt solid ${VERDE}`, borderRadius: 6, padding: 14 },
   row: { flexDirection: "row" },
-  rot: { width: W_ROT, height: FILA, paddingTop: 1.5, fontSize: 6.5 },
-  campo: { width: W_CAMPO, height: FILA, overflow: "hidden", borderLeft: `0.5pt solid ${NEGRO}`, borderBottom: `0.5pt solid ${NEGRO}`, paddingHorizontal: 2, paddingTop: 1.5 },
-  prov: { flex: 1, height: FILA, overflow: "hidden", borderLeft: `0.5pt solid ${NEGRO}`, borderBottom: `0.5pt solid ${NEGRO}`, paddingHorizontal: 2, paddingTop: 1.5 },
-  ultima: { borderRight: `0.5pt solid ${NEGRO}` },
-  bold: { fontFamily: "Helvetica-Bold" },
+  seccion: { flexDirection: "row", alignItems: "center", marginTop: 10, marginBottom: 5 },
+  seccionNum: { width: 14, height: 14, borderRadius: 7, backgroundColor: NARANJA, color: "#ffffff", fontSize: 7.5, fontWeight: 700, textAlign: "center", paddingTop: 2.5, marginRight: 6 },
+  seccionTit: { fontSize: 9.5, fontWeight: 700, color: VERDE_OSC, textTransform: "uppercase", letterSpacing: 0.4 },
+  caja: { border: `0.75pt solid ${LINEA}`, borderRadius: 4 },
+  th: { backgroundColor: VERDE, color: "#ffffff", fontWeight: 600, fontSize: 7.5, paddingVertical: 3.5, paddingHorizontal: 6 },
+  td: { paddingVertical: 2.6, paddingHorizontal: 6, borderBottom: `0.5pt solid #e2e8f0` },
+  etiqueta: { fontSize: 6.5, color: GRIS, textTransform: "uppercase", letterSpacing: 0.3 },
+  valor: { fontSize: 8.5, fontWeight: 600, marginTop: 1 },
+  nota: { fontSize: 6.5, color: GRIS },
 });
 
 const t = (s: string | number | null | undefined) => (s === null || s === undefined ? "" : pdfSeguro(String(s)));
-/** Las celdas son de un renglón, como en la planilla: el texto que no entra se recorta. */
-const corto = (s: string | number | null | undefined, max: number) => {
-  const x = t(s);
-  return x.length > max ? `${x.slice(0, max - 1)}…` : x;
-};
+const vacio = (s: string | number | null | undefined) => (s === null || s === undefined || s === "" ? "—" : t(s));
 
-function Celda({ v, ultima, der, centro, fondo, top }: { v: string | number | null | undefined; ultima?: boolean; der?: boolean; centro?: boolean; fondo?: string; top?: boolean }) {
+function Seccion({ n, titulo, extra }: { n: number; titulo: string; extra?: string }) {
   return (
-    <View style={[st.prov, ultima ? st.ultima : {}, fondo ? { backgroundColor: fondo } : {}, top ? { borderTop: `0.5pt solid ${NEGRO}` } : {}]}>
-      <Text style={{ textAlign: der ? "right" : centro ? "center" : "left" }}>{corto(v, 30)}</Text>
+    <View style={st.seccion} wrap={false}>
+      <Text style={st.seccionNum}>{n}</Text>
+      <Text style={st.seccionTit}>{t(titulo)}</Text>
+      {extra && <Text style={[st.nota, { marginLeft: "auto" }]}>{t(extra)}</Text>}
     </View>
   );
 }
 
-/** Una fila: rótulo de sección (sólo en la primera), nombre del campo y un valor por proveedor. */
-function Fila({ rot, campo, valores, der, centro, fondo, top }: { rot?: string; campo: string; valores: (string | number | null | undefined)[]; der?: boolean; centro?: boolean; fondo?: string; top?: boolean }) {
+function Sello({ c, grande }: { c: Calificacion | null | undefined; grande?: boolean }) {
+  if (!c) return <Text style={st.nota}>Sin calificar</Text>;
+  const k = COLOR_CALIF[c];
   return (
-    <View style={st.row}>
-      <Text style={st.rot}>{rot ?? ""}</Text>
-      <View style={[st.campo, top ? { borderTop: `0.5pt solid ${NEGRO}` } : {}]}><Text>{corto(campo, 24)}</Text></View>
-      {valores.map((v, i) => <Celda key={i} v={v} der={der} centro={centro} fondo={v === "" ? undefined : fondo} top={top} ultima={i === valores.length - 1} />)}
-    </View>
+    <Text style={{ backgroundColor: k.fondo, color: k.texto, fontWeight: 700, fontSize: grande ? 9 : 7.5, paddingVertical: grande ? 3 : 2, paddingHorizontal: 8, borderRadius: 8, textTransform: "uppercase" }}>
+      {t(CALIFICACION[c])}
+    </Text>
   );
 }
 
 function Encabezado({ e }: { e: EncabezadoRI12 }) {
-  const b = `1.2pt solid ${NEGRO}`;
-  const caja = { borderTop: b, borderBottom: b, borderLeft: b, height: 30, justifyContent: "center" as const };
   return (
-    <View style={[st.row, { marginBottom: 9 }]}>
-      <View style={[caja, { width: W_ROT, alignItems: "center" }]}>
-        {/* eslint-disable-next-line jsx-a11y/alt-text */}
-        <Image src={LOGO_ECI_PNG} style={{ width: 16 * LOGO_ECI_ASPECTO, height: 16 }} />
+    <View style={[st.row, { alignItems: "center", paddingBottom: 8, borderBottom: `2pt solid ${NARANJA}` }]}>
+      {/* eslint-disable-next-line jsx-a11y/alt-text */}
+      <Image src={LOGO_ECI_PNG} style={{ width: 30 * LOGO_ECI_ASPECTO, height: 30 }} />
+      <View style={{ flex: 1, marginLeft: 12 }}>
+        <Text style={{ fontSize: 15, fontWeight: 700, color: VERDE }}>{t(`Evaluación de proveedores ${e.anio}`)}</Text>
+        <Text style={st.nota}>{t(`${e.empresa} · Sistema de gestión de la calidad`)}</Text>
       </View>
-      <View style={[caja, { flex: 1, alignItems: "center" }]}>
-        <Text style={{ fontSize: 13 }}>{t(`EVALUACIÓN DE PROVEEDORES ${e.anio}`)}</Text>
+      <View style={{ border: `1pt solid ${VERDE}`, borderRadius: 4, overflow: "hidden", width: 92 }}>
+        <Text style={{ backgroundColor: VERDE, color: "#ffffff", fontWeight: 700, fontSize: 8, textAlign: "center", paddingVertical: 2.5 }}>{t(`REGISTRO ${e.registro}`)}</Text>
+        <Text style={{ fontSize: 7, textAlign: "center", paddingTop: 2.5 }}>{t(`Versión ${e.version}`)}</Text>
+        <Text style={{ fontSize: 7, textAlign: "center", paddingBottom: 2.5, color: GRIS }}>{t(e.fechaVersion)}</Text>
       </View>
-      <View style={[caja, { width: (595 - 96 - W_ROT - W_CAMPO) / 3, alignItems: "center", fontSize: 6.5, borderRight: b }]}>
-        <Text>{t(`REGISTRO ${e.registro}`)}</Text>
-        <Text>{t(`Versión ${e.version}`)}</Text>
-        <Text>{t(e.fechaVersion)}</Text>
+    </View>
+  );
+}
+
+function Identificacion({ p }: { p: ProveedorRI12 }) {
+  return (
+    <View style={[st.row, { marginTop: 12, backgroundColor: VERDE_CLARO, borderRadius: 5, borderLeft: `4pt solid ${VERDE}`, paddingVertical: 8, paddingHorizontal: 10, alignItems: "center" }]} wrap={false}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 7, fontWeight: 600, color: VERDE, textTransform: "uppercase", letterSpacing: 0.5 }}>{t(p.rubro)}</Text>
+        <Text style={{ fontSize: 14, fontWeight: 700, marginTop: 1 }}>{t(p.nombre)}</Text>
+        <Text style={{ fontSize: 7.5, color: GRIS, marginTop: 1 }}>{t([p.nombre !== p.razonSocial ? p.razonSocial : null, `CUIT ${p.cuit}`, p.condicionIva].filter(Boolean).join(" · "))}</Text>
       </View>
+      <View style={{ alignItems: "flex-end" }}>
+        <Text style={st.etiqueta}>Estado en el registro</Text>
+        <Text style={[st.valor, { color: VERDE_OSC }]}>{t(p.estado)}{p.critico ? t(" · Crítico") : ""}</Text>
+      </View>
+    </View>
+  );
+}
+
+function Datos({ p }: { p: ProveedorRI12 }) {
+  const campos: [string, string | number | null, number][] = [
+    ["Domicilio", p.domicilio, 2], ["Localidad", p.localidad, 1], ["C.P.", p.cp, 1],
+    ["Teléfono", p.telefono, 1], ["Fax", p.fax, 1], ["Mail", p.mail, 2],
+    ["Contacto", p.contacto, 3], ["Proveedor desde", p.anioAlta, 1],
+  ];
+  return (
+    <View style={[st.caja, st.row, { flexWrap: "wrap", paddingHorizontal: 8, paddingTop: 6 }]} wrap={false}>
+      {campos.map(([k, v, span]) => (
+        <View key={k} style={{ width: `${span * 25}%`, paddingRight: 8, marginBottom: 6 }}>
+          <Text style={st.etiqueta}>{t(k)}</Text>
+          <Text style={st.valor}>{vacio(v)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function maximo(clave: string, lista = CRITERIOS_INICIAL): string {
+  const c = lista.find((x) => x.clave === clave);
+  return c?.opciones ? String(Math.max(...c.opciones.map((o) => o.valor))) : "1 c/5 años";
+}
+
+function Resultado({ etiqueta, valor }: { etiqueta: string; valor: string }) {
+  return (
+    <View style={[st.caja, { flex: 1, paddingVertical: 5, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }]}>
+      <Text style={st.etiqueta}>{t(etiqueta)}</Text>
+      <Text style={{ fontSize: 11, fontWeight: 700, color: VERDE_OSC }}>{valor}</Text>
+    </View>
+  );
+}
+
+function Inicial({ p }: { p: ProveedorRI12 }) {
+  const v = p.inicial?.criterios ?? {};
+  const mitad = Math.ceil(CRITERIOS_INICIAL.length / 2);
+  const columna = (desde: number, hasta: number) => (
+    <View style={{ flex: 1 }}>
+      <View style={st.row}>
+        <Text style={[st.th, { flex: 1 }]}>Criterio</Text>
+        <Text style={[st.th, { width: 50, textAlign: "center" }]}>Máx.</Text>
+        <Text style={[st.th, { width: 44, textAlign: "center" }]}>Puntaje</Text>
+      </View>
+      {CRITERIOS_INICIAL.slice(desde, hasta).map((c, i) => (
+        <View key={c.clave} style={[st.row, { backgroundColor: i % 2 ? "#f8fafc" : "#ffffff" }]}>
+          <Text style={[st.td, { flex: 1 }]}>{t(`${desde + i + 1}. ${ETIQUETAS_INICIAL[c.clave] ?? c.nombre}`)}</Text>
+          <Text style={[st.td, { width: 50, textAlign: "center", color: GRIS, fontSize: 7 }]}>{t(maximo(c.clave))}</Text>
+          <Text style={[st.td, { width: 44, textAlign: "center", fontWeight: 700 }]}>{vacio(v[c.clave])}</Text>
+        </View>
+      ))}
+    </View>
+  );
+  return (
+    <View wrap={false}>
+      <View style={[st.row, { gap: 10 }]}>
+        {columna(0, mitad)}
+        {columna(mitad, CRITERIOS_INICIAL.length)}
+      </View>
+      <View style={[st.row, { marginTop: 7, alignItems: "center", gap: 10 }]}>
+        <Resultado etiqueta={'Puntuación "P"'} valor={vacio(p.inicial?.total)} />
+        <Resultado etiqueta="Requiere visita" valor={p.inicial?.requiereVisita == null ? "—" : p.inicial.requiereVisita ? "SÍ" : "NO"} />
+        <View style={[st.caja, { flex: 1.4, paddingVertical: 5, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }]}>
+          <Text style={st.etiqueta}>Calificación inicial</Text>
+          <Sello c={p.inicial?.calificacion} grande />
+        </View>
+      </View>
+      <Text style={[st.nota, { marginTop: 3 }]}>{t(RANGOS_INICIAL)}</Text>
+    </View>
+  );
+}
+
+function Desempeno({ p }: { p: ProveedorRI12 }) {
+  const v = p.desempeno?.criterios ?? {};
+  return (
+    <View>
+      <View style={st.row}>
+        <Text style={[st.th, { flex: 1 }]}>Criterio</Text>
+        <Text style={[st.th, { width: 40, textAlign: "center" }]}>Máx.</Text>
+        <Text style={[st.th, { width: 44, textAlign: "center" }]}>Puntaje</Text>
+      </View>
+      {CRITERIOS_DESEMPENO.map((c, i) => (
+        <View key={c.clave} style={[st.row, { backgroundColor: i % 2 ? "#f8fafc" : "#ffffff" }]}>
+          <Text style={[st.td, { flex: 1 }]}>{t(c.nombre)}</Text>
+          <Text style={[st.td, { width: 40, textAlign: "center", color: GRIS, fontSize: 7 }]}>{maximo(c.clave, CRITERIOS_DESEMPENO)}</Text>
+          <Text style={[st.td, { width: 44, textAlign: "center", fontWeight: 700 }]}>{vacio(v[c.clave])}</Text>
+        </View>
+      ))}
+      <View style={[st.row, { alignItems: "center", backgroundColor: VERDE_CLARO, paddingVertical: 4, paddingLeft: 6 }]}>
+        <Text style={{ flex: 1, fontWeight: 700 }}>Calificación</Text>
+        <Sello c={p.desempeno?.calificacion} />
+        <Text style={{ width: 44, textAlign: "center", fontWeight: 700, fontSize: 10, color: VERDE_OSC }}>{vacio(p.desempeno?.total)}</Text>
+      </View>
+      <Text style={[st.nota, { marginTop: 3 }]}>{t(RANGOS_DESEMPENO)}</Text>
+    </View>
+  );
+}
+
+function Historial({ p }: { p: ProveedorRI12 }) {
+  const lista = p.historial.slice(-8);
+  return (
+    <View style={[st.caja, { flexGrow: 1, padding: 7, minHeight: 96 }]}>
+      {!lista.length ? <Text style={st.nota}>Sin observaciones registradas.</Text> : lista.map((h, j) => (
+        <View key={j} style={[st.row, { marginBottom: 4 }]} wrap={false}>
+          <Text style={{ width: 30, fontWeight: 700, color: NARANJA }}>{h.anio}</Text>
+          <Text style={{ flex: 1 }}>{t(h.texto.length > 260 ? `${h.texto.slice(0, 260)}…` : h.texto)}</Text>
+        </View>
+      ))}
     </View>
   );
 }
 
 function Pie({ e, pag, total }: { e: EncabezadoRI12; pag: number; total: number }) {
-  const b = `0.5pt solid ${NEGRO}`;
-  const caja = { borderTop: b, borderBottom: b, borderLeft: b, height: 27, paddingTop: 2 };
   const dos = (n: number) => String(n).padStart(2, "0");
+  const celda = (etiqueta: string, valor: string, flex: number, ultima = false) => (
+    <View style={{ flex, paddingVertical: 5, paddingHorizontal: 8, minHeight: 38, ...(ultima ? {} : { borderRight: `0.75pt solid ${LINEA}` }) }}>
+      <Text style={st.etiqueta}>{t(etiqueta)}</Text>
+      <Text style={[st.valor, { marginTop: 3 }]}>{t(valor)}</Text>
+    </View>
+  );
   return (
-    <View style={[st.row, { marginTop: 9 }]}>
-      <View style={[caja, { width: W_ROT + W_CAMPO, paddingLeft: 2 }]}><Text>{t("ELABORACIÓN INFORME")}</Text></View>
-      <View style={[caja, { flex: 1, alignItems: "center" }]}><Text>FECHA:</Text><Text>{fecha(e.fechaInforme)}</Text></View>
-      <View style={[caja, { flex: 1, alignItems: "center" }]}><Text>FIRMA</Text></View>
-      <View style={[caja, { flex: 1, alignItems: "center", borderRight: b }]}><Text>{t("Pág")}</Text><Text>{`${dos(pag)}/${dos(total)}`}</Text></View>
+    <View style={[st.row, st.caja, { marginTop: 12 }]} wrap={false}>
+      {celda("Elaboración informe", "", 1.6)}
+      {celda("Fecha", fecha(e.fechaInforme), 1)}
+      {celda("Firma", "", 1.6)}
+      {celda("Pág.", `${dos(pag)}/${dos(total)}`, 0.7, true)}
     </View>
   );
 }
 
-/** Rubro (abarca las tres columnas) y nombre de cada proveedor. */
-function Cabecera({ g, ps }: { g: GrupoRI12; ps: (ProveedorRI12 | null)[] }) {
-  return (
-    <>
-      <View style={st.row}>
-        <View style={{ width: W_ROT + W_CAMPO }} />
-        <View style={[st.prov, st.ultima, { borderTop: `0.5pt solid ${NEGRO}`, alignItems: "center" }]}><Text>{corto(g.rubro, 95)}</Text></View>
-      </View>
-      <View style={st.row}>
-        <View style={{ width: W_ROT + W_CAMPO }} />
-        {ps.map((p, i) => <Celda key={i} v={p?.nombre} centro ultima={i === ps.length - 1} />)}
-      </View>
-    </>
-  );
-}
-
-const sep = <View style={{ height: 9 }} />;
-
-function PaginaDatos({ g, ps }: { g: GrupoRI12; ps: (ProveedorRI12 | null)[] }) {
-  const v = (fn: (p: ProveedorRI12) => string | number | null | undefined) => ps.map((p) => (p ? fn(p) : ""));
-  const datos: [string, (p: ProveedorRI12) => string, boolean?][] = [
-    ["Domicilio", (p) => p.domicilio], ["Localidad", (p) => p.localidad], ["C.P.", (p) => p.cp, true], ["Teléfono", (p) => p.telefono, true],
-    ["Fax", (p) => p.fax, true], ["Mail", (p) => p.mail], ["Contacto", (p) => p.contacto],
-  ];
-  return (
-    <>
-      <Cabecera g={g} ps={ps} />
-      {datos.map(([campo, fn, der], i) => <Fila key={campo} rot={i === 0 ? "DATOS" : undefined} campo={campo} valores={v(fn)} der={der} />)}
-      {sep}
-      {CRITERIOS_INICIAL.map((c, i) => (
-        <Fila key={c.clave} rot={i === 0 ? "PUNTUACIÓN" : undefined} campo={ETIQUETAS_INICIAL[c.clave] ?? c.nombre} valores={v((p) => p.inicial?.criterios[c.clave])} der top={i === 0} />
-      ))}
-      {sep}
-      <Fila campo={'Puntuación "P"'} valores={v((p) => p.inicial?.total)} der top />
-      <Fila campo="Requiere Visita" valores={v((p) => (p.inicial?.requiereVisita == null ? "" : p.inicial.requiereVisita ? "SI" : "NO"))} />
-      <Fila campo="Calificación Inicial" valores={v((p) => p.inicial?.calificacion)} centro fondo={AZUL} />
-      <Fila campo="Fecha de alta" valores={v((p) => p.anioAlta)} der />
-    </>
-  );
-}
-
-function PaginaDesempeno({ g, ps }: { g: GrupoRI12; ps: (ProveedorRI12 | null)[] }) {
-  const v = (fn: (p: ProveedorRI12) => string | number | null | undefined) => ps.map((p) => (p ? fn(p) : ""));
-  return (
-    <>
-      <Cabecera g={g} ps={ps} />
-      {CRITERIOS_DESEMPENO.map((c, i) => <Fila key={c.clave} rot={i === 0 ? "EVALUAC DESEMP" : undefined} campo={ETIQUETAS_DESEMPENO[c.clave] ?? c.nombre} valores={v((p) => p.desempeno?.criterios[c.clave])} der />)}
-      <Fila campo="Calificación" valores={v((p) => p.desempeno?.total)} der />
-      {sep}
-      <View style={st.row}>
-        <Text style={{ width: W_ROT + W_CAMPO }}>{"HISTORIAL /\nOBSERVACIONES"}</Text>
-        {ps.map((p, i) => (
-          <View key={i} style={{ flex: 1, height: 165, overflow: "hidden", borderTop: `0.5pt solid ${NEGRO}`, borderBottom: `0.5pt solid ${NEGRO}`, borderLeft: `0.5pt solid ${NEGRO}`, ...(i === ps.length - 1 ? { borderRight: `0.5pt solid ${NEGRO}` } : {}), padding: 2 }}>
-            {(p?.historial ?? []).slice(-6).map((h, j) => (
-              <View key={j} style={{ marginBottom: 2 }}>
-                <Text>{t(`${j + 1}- ${h.texto.length > 180 ? `${h.texto.slice(0, 180)}…` : h.texto}`)}</Text>
-                <Text style={{ textAlign: "right" }}>{h.anio}</Text>
-              </View>
-            ))}
-          </View>
-        ))}
-      </View>
-    </>
-  );
-}
-
-export async function pdfRI12(grupos: GrupoRI12[], e: EncabezadoRI12): Promise<Buffer> {
-  const total = grupos.length * 2;
+export async function pdfRI12(provs: ProveedorRI12[], e: EncabezadoRI12): Promise<Buffer> {
   const doc = (
     <Document title={t(`RI-12 Evaluación de proveedores ${e.anio}`)} author={t(e.empresa)}>
-      {grupos.map((g, k) => {
-        const ps: (ProveedorRI12 | null)[] = [...g.proveedores, ...Array(POR_HOJA - g.proveedores.length).fill(null)];
-        return (
-          <Page key={k} size="A4" style={st.page}>
+      {provs.map((p, k) => (
+        <Page key={k} size="A4" style={st.page}>
+          <View style={st.marco}>
             <Encabezado e={e} />
-            <PaginaDatos g={g} ps={ps} />
-            <Pie e={e} pag={2 * k + 1} total={total} />
-            <View style={{ height: 22 }} />
-            <Encabezado e={e} />
-            <PaginaDesempeno g={g} ps={ps} />
-            <Pie e={e} pag={2 * k + 2} total={total} />
-          </Page>
-        );
-      })}
+            <Identificacion p={p} />
+            <Seccion n={1} titulo="Datos del proveedor" />
+            <Datos p={p} />
+            <Seccion n={2} titulo="Evaluación inicial" extra={p.inicial ? `Alta: ${etiquetaPeriodo(p.inicial.periodo)}` : "Sin evaluación inicial registrada"} />
+            <Inicial p={p} />
+            <View style={[st.row, { gap: 12, flexGrow: 1 }]}>
+              <View style={{ flex: 1 }}>
+                <Seccion n={3} titulo="Desempeño" extra={p.desempeno ? etiquetaPeriodo(p.desempeno.periodo) : "Sin evaluar"} />
+                <Desempeno p={p} />
+              </View>
+              <View style={{ flex: 1.15 }}>
+                <Seccion n={4} titulo="Historial / Observaciones" />
+                <Historial p={p} />
+              </View>
+            </View>
+            <Pie e={e} pag={k + 1} total={provs.length} />
+          </View>
+        </Page>
+      ))}
     </Document>
   );
   return renderToBuffer(doc);

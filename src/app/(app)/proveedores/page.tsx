@@ -94,7 +94,7 @@ function EmitirRI12({ sp }: { sp: Record<string, string | undefined> }) {
           <select className="input" name="anio" defaultValue={anio}>{[anio, anio - 1, anio - 2].map((a) => <option key={a}>{a}</option>)}</select>
         </div>
         <div><label className="label">Fecha del informe</label><input className="input" type="date" name="fecha" defaultValue={isoDate(new Date())} /></div>
-        <p className="text-xs text-slate-500">Tres proveedores por hoja, agrupados por rubro{sp.categoria || sp.estado || sp.critico ? ", con los filtros aplicados" : " (todos menos los dados de baja)"}.</p>
+        <p className="text-xs text-slate-500">Una ficha por proveedor, ordenadas por rubro{sp.categoria || sp.estado || sp.critico ? ", con los filtros aplicados" : " (todos menos los dados de baja)"}.</p>
         <button className="btn-primary w-full">Descargar PDF</button>
       </form>
     </details>
