@@ -6,12 +6,26 @@ import { money, isoDate } from "@/lib/format";
 import { PageHeader, Badge } from "@/components/ui";
 import { Barras, Columnas } from "@/components/Barras";
 import {
-  puedeVerAnalitica, filtroDesde, gasto, agrupar, mesesDelPeriodo, solicitudesAbiertasPorEstado, tiemposPorEtapa, urgentesVsProgramadas, alertas,
+  puedeVerAnalitica, filtroDesde, gasto, agrupar, mesesDelPeriodo, solicitudesAbiertasPorEstado, tiemposPorEtapa, urgentesVsProgramadas, alertas, kpiCompras,
 } from "@/lib/analitica";
 
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const etiquetaMes = (k: string) => `${MESES[Number(k.slice(5, 7)) - 1]} ${k.slice(2, 4)}`;
 const millones = (n: number) => (Math.abs(n) >= 1_000_000 ? `$ ${(n / 1_000_000).toLocaleString("es-AR", { maximumFractionDigits: 1 })} M` : money(n).replace(/,\d\d$/, ""));
+const porc = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("es-AR", { maximumFractionDigits: 1 })} %`);
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+const conSigno = (n: number | null) => (n === null ? "—" : `${n > 0 ? "+" : ""}${porc(n)}`);
+
+function Kpi({ titulo, valor, detalle, ayuda, href }: { titulo: string; valor: string; detalle: string; ayuda: string; href?: string }) {
+  const cuerpo = (
+    <>
+      <div className="text-xs font-semibold uppercase text-slate-500">{titulo}</div>
+      <div className="text-2xl font-bold tabular-nums">{valor}</div>
+      <div className="text-xs text-slate-500">{detalle}</div>
+    </>
+  );
+  return href ? <Link href={href} className="card" title={ayuda}>{cuerpo}</Link> : <div className="card" title={ayuda}>{cuerpo}</div>;
+}
 const dias = (n: number | null) => (n === null ? "—" : n < 1 / 24 ? "< 1 h" : n < 1 ? `${Math.round(n * 24)} h` : `${n.toLocaleString("es-AR", { maximumFractionDigits: 1 })} días`);
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -20,13 +34,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   if (!puedeVerAnalitica(u)) redirect("/");
   const f = filtroDesde(u, sp);
   const visibles = sedesVisibles(u);
-  const [sedes, filasGasto, abiertas, tiempos, urg, alerts] = await Promise.all([
+  const [sedes, filasGasto, abiertas, tiempos, urg, alerts, kpi] = await Promise.all([
     prisma.sede.findMany({ where: visibles ? { id: { in: visibles } } : {}, orderBy: { nombre: "asc" } }),
     gasto(f),
     solicitudesAbiertasPorEstado(f),
     tiemposPorEtapa(f),
     urgentesVsProgramadas(f),
     alertas(u, f.sedeIds),
+    kpiCompras(f),
   ]);
   const total = filasGasto.reduce((a, x) => a + x.importe, 0);
   const porMes = agrupar(filasGasto, (x) => x.mes, (x) => x.importe);
@@ -63,6 +78,23 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div className="card"><div className="text-xs font-semibold uppercase text-slate-500">Compras no programadas</div><div className="text-2xl font-bold tabular-nums">{urg.total ? Math.round((noProgramadas / urg.total) * 100) : 0} %</div><div className="text-xs text-slate-500">{noProgramadas} de {urg.total} solicitudes del período</div></div>
         <div className={`card ${alertasActivas.some((a) => a.grave) ? "border-red-300 bg-red-50" : ""}`}><div className="text-xs font-semibold uppercase text-slate-500">Alertas activas</div><div className="text-2xl font-bold tabular-nums">{alertasActivas.length}</div><div className="text-xs text-slate-500">ver detalle abajo</div></div>
       </div>
+
+
+      <section className="mt-6">
+        <h2 className="h2">Indicadores de compras</h2>
+        <p className="mb-2 text-xs text-slate-500">Calculados con las OC emitidas y las recepciones del período. Pasá el mouse sobre cada indicador para ver cómo se calcula.</p>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          <Kpi titulo="Entregas a tiempo" valor={porc(kpi.aTiempo.pct)} detalle={`${kpi.aTiempo.ok} de ${kpi.aTiempo.total} entregas`} ayuda="Recepciones registradas dentro del plazo de entrega de la OC (emisión + días de plazo). Mismo criterio que la evaluación de desempeño del proveedor." />
+          <Kpi titulo="Entregas completas" valor={porc(kpi.completas.pct)} detalle={`${kpi.completas.ok} de ${kpi.completas.total} OC entregadas`} ayuda="OC cuya primera entrega trajo todo lo pedido, sin entregas parciales." />
+          <Kpi titulo="Exactitud del pedido" valor={porc(kpi.exactitud.pct)} detalle={`${kpi.exactitud.ok} de ${kpi.exactitud.total} renglones recibidos`} ayuda="Renglones recibidos sin rechazos y con el producto en estado conforme." />
+          <Kpi titulo="Devoluciones" valor={porc(kpi.devoluciones.pct)} detalle={`${kpi.devoluciones.rechazadas.toLocaleString("es-AR")} de ${kpi.devoluciones.total.toLocaleString("es-AR")} unidades rechazadas`} ayuda="Unidades rechazadas en la recepción sobre el total entregado (recibido + rechazado)." />
+          <Kpi titulo="OC cerradas" valor={porc(kpi.ocCerradas.pct)} detalle={`${kpi.ocCerradas.ok} de ${kpi.ocCerradas.total} OC recibidas por completo`} ayuda="OC emitidas en el período que ya se recibieron completas (sin anuladas)." href={`/ordenes`} />
+          <Kpi titulo="Ahorro por cotización" valor={millones(kpi.ahorro.monto)} detalle={kpi.ahorro.solicitudes ? `${porc(kpi.ahorro.pct)} en ${plural(kpi.ahorro.solicitudes, "compra con 2 o más cotizaciones", "compras con 2 o más cotizaciones")}` : "sin compras con 2 o más cotizaciones"} ayuda="Diferencia entre la cotización más cara recibida y la elegida, en las compras con 2 o más cotizaciones. Neto de IVA, en pesos." />
+          <Kpi titulo="Variación de precios" valor={conSigno(kpi.variacion.pct)} detalle={plural(kpi.variacion.productos.length, "producto recomprado", "productos recomprados")} ayuda="Precio pagado en el período contra la compra anterior del mismo producto del catálogo, ponderado por monto. Positivo = aumentó." />
+          <Kpi titulo="Proveedores activos" valor={String(kpi.proveedores.activos)} detalle={`con OC en el período · ${kpi.proveedores.aprobados} aprobados en el registro`} ayuda="Proveedores distintos con al menos una OC emitida en el período." href="/proveedores" />
+          <Kpi titulo="Proveedores con documentación al día" valor={porc(kpi.certificados.pct)} detalle={`${kpi.certificados.ok} de ${kpi.certificados.total} proveedores activos`} ayuda="Proveedores activos que tienen documentación cargada (habilitación ANMAT, seguros, certificados) y ninguna vencida." href="/proveedores" />
+        </div>
+      </section>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <section className="card">
@@ -104,6 +136,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           <table className="tbl"><thead><tr><th>Tipo</th><th className="text-right">Solicitudes</th><th className="text-right">%</th><th className="text-right">Monto estimado</th></tr></thead>
             <tbody>{urg.filas.map((r) => <tr key={r.etiqueta}><td>{r.etiqueta}</td><td className="text-right tabular-nums">{r.cantidad}</td><td className="whitespace-nowrap text-right tabular-nums">{urg.total ? Math.round((r.cantidad / urg.total) * 100) : 0} %</td><td className="whitespace-nowrap text-right tabular-nums">{millones(r.monto)}</td></tr>)}</tbody>
           </table>
+        </section>
+        <section className="card">
+          <h2 className="h2">Variación de precios por producto</h2>
+          <p className="mb-2 text-xs text-slate-500">Último precio del período contra la compra anterior, en pesos. Mayores variaciones primero.</p>
+          {!kpi.variacion.productos.length ? <p className="text-sm text-slate-500">No hay productos recomprados en el período.</p> : (
+            <table className="tbl"><thead><tr><th>Producto</th><th className="text-right">Antes</th><th className="text-right">Ahora</th><th className="text-right">Variación</th></tr></thead>
+              <tbody>{kpi.variacion.productos.slice(0, 8).map((p) => <tr key={p.producto}><td>{p.producto}</td><td className="whitespace-nowrap text-right tabular-nums">{money(p.antes)}</td><td className="whitespace-nowrap text-right tabular-nums">{money(p.ahora)}</td><td className={`whitespace-nowrap text-right tabular-nums ${p.pct > 0 ? "text-red-700" : "text-emerald-700"}`}>{conSigno(p.pct)}</td></tr>)}</tbody>
+            </table>
+          )}
         </section>
       </div>
     </>
