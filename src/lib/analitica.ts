@@ -176,6 +176,132 @@ export async function alertas(u: UsuarioSesion, sedeIds: string[] | null) {
   return items;
 }
 
+/**
+ * Indicadores de desempeño de compras (KPI) calculados con los datos que ya se cargan:
+ * OC, recepciones, cotizaciones, histórico de precios y documentación de proveedores.
+ * Respetan el período y las sedes del filtro (salvo el padrón de proveedores, que es de toda la empresa).
+ */
+export async function kpiCompras(f: Filtro) {
+  const hoy = new Date();
+  const periodo = { gte: f.desde, lte: f.hasta };
+  const sedeOC = f.sedeIds ? { sedeEntregaId: { in: f.sedeIds } } : {};
+  const [ocs, recItems, tcHoy, aprobados] = await Promise.all([
+    prisma.ordenCompra.findMany({
+      where: { estado: { notIn: ["ANULADA", "BORRADOR"] }, emitidaEl: periodo, ...sedeOC },
+      select: {
+        id: true, estado: true, emitidaEl: true, plazoEntregaDias: true, tipoCambio: true, solicitudId: true, proveedorId: true,
+        cotizacion: { select: { neto: true, moneda: true } },
+        solicitud: { select: { cotizaciones: { where: { estado: { in: ["RECIBIDA", "ELEGIDA", "DESCARTADA"] }, neto: { not: null } }, select: { neto: true, moneda: true } } } },
+        items: { select: { id: true, cantidad: true } },
+        recepciones: { select: { fecha: true, items: { select: { ordenItemId: true, cantidadRecibida: true } } }, orderBy: { fecha: "asc" } },
+        proveedor: { select: { documentos: { select: { venceEl: true } } } },
+      },
+    }),
+    prisma.recepcionItem.findMany({
+      where: { recepcion: { fecha: periodo, ...(f.sedeIds ? { sedeId: { in: f.sedeIds } } : {}) } },
+      select: { cantidadRecibida: true, cantidadRechazada: true, estadoProducto: true },
+    }),
+    tipoCambioVigente(),
+    prisma.proveedor.count({ where: { estado: "APROBADO" } }),
+  ]);
+  const pct = (a: number, b: number) => (b ? (a / b) * 100 : null);
+
+  // Exactitud del pedido: renglones recibidos sin rechazos ni diferencias en el estado del producto.
+  const renglonesOk = recItems.filter((i) => Number(i.cantidadRechazada) === 0 && i.estadoProducto === "CONFORME").length;
+  // Devoluciones: unidades rechazadas sobre el total entregado (recibido + rechazado).
+  const recibidas = recItems.reduce((a, i) => a + Number(i.cantidadRecibida), 0);
+  const rechazadas = recItems.reduce((a, i) => a + Number(i.cantidadRechazada), 0);
+
+  // Entregas completas (la primera entrega cubre todo lo pedido) y a tiempo (dentro del plazo de la OC).
+  let conEntrega = 0, completas = 0, entregas = 0, aTiempo = 0;
+  for (const oc of ocs) {
+    if (!oc.recepciones.length) continue;
+    conEntrega++;
+    const primera = new Map<string, number>();
+    for (const i of oc.recepciones[0].items) primera.set(i.ordenItemId, (primera.get(i.ordenItemId) ?? 0) + Number(i.cantidadRecibida));
+    if (oc.items.every((i) => (primera.get(i.id) ?? 0) + 1e-9 >= Number(i.cantidad))) completas++;
+    // Mismo criterio que la evaluación de desempeño del proveedor: cada entrega, contra emisión + plazo (día incluido).
+    if (oc.plazoEntregaDias === null) continue;
+    const limite = oc.emitidaEl.getTime() + (oc.plazoEntregaDias + 1) * DIA;
+    for (const r of oc.recepciones) { entregas++; if (r.fecha.getTime() <= limite) aTiempo++; }
+  }
+
+  // OC cerradas: recibidas por completo sobre las emitidas en el período.
+  const cerradas = ocs.filter((o) => o.estado === "RECIBIDA").length;
+
+  // Proveedores activos (con OC en el período) y cuántos tienen la documentación al día.
+  const activos = new Map<string, { venceEl: Date | null }[]>();
+  for (const o of ocs) activos.set(o.proveedorId, o.proveedor.documentos);
+  const certificados = [...activos.values()].filter((docs) => docs.length > 0 && docs.every((d) => !d.venceEl || d.venceEl >= hoy)).length;
+
+  // Ahorro por cotización: la cotización más cara recibida contra la elegida (solicitudes con 2 o más cotizaciones).
+  const tc = (m: string, ocTc: unknown) => (m === "USD" ? (ocTc ? Number(ocTc) : tcHoy ?? 1) : 1);
+  let ahorro = 0, baseAhorro = 0, comparadas = 0;
+  const vistas = new Set<string>();
+  for (const o of ocs) {
+    if (!o.cotizacion?.neto || vistas.has(o.solicitudId) || o.solicitud.cotizaciones.length < 2) continue;
+    vistas.add(o.solicitudId);
+    const elegida = Number(o.cotizacion.neto) * tc(o.cotizacion.moneda, o.tipoCambio);
+    const max = Math.max(...o.solicitud.cotizaciones.map((c) => Number(c.neto) * tc(c.moneda, o.tipoCambio)));
+    if (max <= 0) continue;
+    comparadas++;
+    ahorro += Math.max(0, max - elegida);
+    baseAhorro += max;
+  }
+
+  const variacion = await variacionPrecios(f, tcHoy);
+
+  return {
+    exactitud: { pct: pct(renglonesOk, recItems.length), ok: renglonesOk, total: recItems.length },
+    completas: { pct: pct(completas, conEntrega), ok: completas, total: conEntrega },
+    aTiempo: { pct: pct(aTiempo, entregas), ok: aTiempo, total: entregas },
+    devoluciones: { pct: pct(rechazadas, recibidas + rechazadas), rechazadas, total: recibidas + rechazadas },
+    ocCerradas: { pct: pct(cerradas, ocs.length), ok: cerradas, total: ocs.length },
+    proveedores: { activos: activos.size, aprobados },
+    certificados: { pct: pct(certificados, activos.size), ok: certificados, total: activos.size },
+    ahorro: { monto: ahorro, pct: pct(ahorro, baseAhorro), solicitudes: comparadas },
+    variacion,
+  };
+}
+
+/**
+ * Variación de precios: cada renglón de catálogo comprado en el período contra la compra anterior del mismo producto
+ * (en pesos, cualquier sede). Promedio ponderado por el monto de la compra anterior.
+ */
+async function variacionPrecios(f: Filtro, tcHoy: number | null) {
+  const items = await prisma.ordenCompraItem.findMany({
+    where: { productoId: { not: null }, orden: { estado: { notIn: ["ANULADA", "BORRADOR"] }, emitidaEl: { lte: f.hasta } } },
+    select: {
+      productoId: true, cantidad: true, precioUnitario: true, producto: { select: { codigo: true, descripcion: true } },
+      orden: { select: { emitidaEl: true, moneda: true, tipoCambio: true, sedeEntregaId: true } },
+    },
+    orderBy: { orden: { emitidaEl: "asc" } },
+  });
+  const ultimo = new Map<string, number>();
+  const porProducto = new Map<string, { producto: string; antes: number; ahora: number; base: number; nuevo: number }>();
+  let base = 0, nuevo = 0;
+  for (const i of items) {
+    const o = i.orden;
+    const precio = Number(i.precioUnitario) * (o.moneda === "USD" ? (o.tipoCambio ? Number(o.tipoCambio) : tcHoy ?? 1) : 1);
+    const prev = ultimo.get(i.productoId!);
+    ultimo.set(i.productoId!, precio);
+    const enFiltro = o.emitidaEl >= f.desde && (!f.sedeIds || f.sedeIds.includes(o.sedeEntregaId));
+    if (!enFiltro || prev === undefined || prev <= 0) continue;
+    const q = Number(i.cantidad);
+    base += prev * q;
+    nuevo += precio * q;
+    const p = porProducto.get(i.productoId!) ?? { producto: `${i.producto!.codigo} ${i.producto!.descripcion}`, antes: prev, ahora: precio, base: 0, nuevo: 0 };
+    p.ahora = precio;
+    p.base += prev * q;
+    p.nuevo += precio * q;
+    porProducto.set(i.productoId!, p);
+  }
+  const productos = [...porProducto.values()]
+    .map((p) => ({ producto: p.producto, antes: p.antes, ahora: p.ahora, pct: ((p.nuevo - p.base) / p.base) * 100 }))
+    .sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+  return { pct: base ? ((nuevo - base) / base) * 100 : null, productos };
+}
+
 // ---------------------------------------------------------------------------
 // Reportes
 // ---------------------------------------------------------------------------

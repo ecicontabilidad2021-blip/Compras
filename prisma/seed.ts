@@ -393,12 +393,17 @@ async function main() {
   });
   await enviarSolicitud(S.farmacia, s8);
   await aprobarTodo(s8);
-  await pedirCotizaciones(S.compras, s8, [prov.andina], false);
-  const c8 = await prisma.cotizacion.findFirstOrThrow({ where: { solicitudId: s8 }, include: { items: { include: { solicitudItem: true } } } });
-  await cargarCotizacion(S.compras, c8.id, {
-    moneda: "ARS", plazoEntregaDias: 3, condicionPago: "30 días fecha factura", validezDias: 10, numeroProveedor: "DA-88213",
-    items: c8.items.map((x) => ({ id: x.id, cantidad: Number(x.cantidad), alicuotaIva: 21, precioUnitario: Number(x.solicitudItem.precioEstimado) })),
-  });
+  await pedirCotizaciones(S.compras, s8, [prov.andina, prov.farmacia], false);
+  // Dos cotizaciones: la farmacia cotiza 9 % más caro (el dashboard lo muestra como ahorro por cotización).
+  const cots8 = await prisma.cotizacion.findMany({ where: { solicitudId: s8 }, include: { items: { include: { solicitudItem: true } } } });
+  for (const c of cots8) {
+    const andina = c.proveedorId === prov.andina;
+    await cargarCotizacion(S.compras, c.id, {
+      moneda: "ARS", plazoEntregaDias: andina ? 3 : 2, condicionPago: andina ? "30 días fecha factura" : "Contado", validezDias: 10, numeroProveedor: andina ? "DA-88213" : "FSM-702",
+      items: c.items.map((x) => ({ id: x.id, cantidad: Number(x.cantidad), alicuotaIva: 21, precioUnitario: Math.round(Number(x.solicitudItem.precioEstimado) * (andina ? 1 : 1.09)) })),
+    });
+  }
+  const c8 = cots8.find((c) => c.proveedorId === prov.andina)!;
   await adjudicar(S.compras, c8.id, "");
   const oc8 = await emitirOC(S.compras, s8, null);
   const items8 = await prisma.ordenCompraItem.findMany({ where: { ordenId: oc8.id }, orderBy: { descripcion: "asc" } });
@@ -427,7 +432,7 @@ async function main() {
   // 10. Controlados: recepción esperando la segunda validación
   const s10 = await guardarSolicitud(S.farmacia, {
     ...base, sedeId: sede.central, areaId: area.Farmacia, centroCostoId: cc["CC-200"], prioridad: "NORMAL",
-    justificacion: "Reposición de psicofármacos para cajas de UTIM (con receta del director médico).", items: [it("MED-009", 20), it("MED-011", 10)],
+    justificacion: "Reposición de psicofármacos para cajas de UTIM (con receta del director médico) y atropina.", items: [it("MED-009", 20), it("MED-011", 10), it("MED-003", 30)],
   });
   await prisma.adjunto.create({ data: { entidad: "Solicitud", entidadId: s10, nombre: "receta-psicofarmacos.pdf", ruta: "ejemplo/receta-psicofarmacos.pdf", tamano: 0, subidoPorId: user.farmacia } });
   await enviarSolicitud(S.farmacia, s10);
@@ -436,7 +441,8 @@ async function main() {
   const c10 = await prisma.cotizacion.findFirstOrThrow({ where: { solicitudId: s10 }, include: { items: { include: { solicitudItem: true } } } });
   await cargarCotizacion(S.compras, c10.id, {
     moneda: "ARS", plazoEntregaDias: 1, condicionPago: "Contado", validezDias: 5, numeroProveedor: "FSM-771",
-    items: c10.items.map((x) => ({ id: x.id, cantidad: Number(x.cantidad), alicuotaIva: 0, precioUnitario: Number(x.solicitudItem.precioEstimado) })),
+    // La atropina (MED-003) ya se compró en la solicitud 8: acá viene 8 % más cara (variación de precios del dashboard).
+    items: c10.items.map((x) => ({ id: x.id, cantidad: Number(x.cantidad), alicuotaIva: 0, precioUnitario: Math.round(Number(x.solicitudItem.precioEstimado) * (x.solicitudItem.productoId === prod["MED-003"].id ? 1.08 : 1)) })),
   });
   await adjudicar(S.compras, c10.id, "");
   const oc10 = await emitirOC(S.compras, s10, "Psicofármacos: entregar sólo al encargado de farmacia.");
