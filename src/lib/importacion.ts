@@ -118,8 +118,10 @@ export const HOJAS: Hoja[] = [
       { key: "esFarmacia", header: "Es droguería o farmacia", ancho: 12, lista: SI_NO, ayuda: "Sí o No. Vacío = No" },
       { key: "domicilio", header: "Domicilio", ancho: 30, ayuda: "Ej.: Mitre 1500" },
       { key: "localidad", header: "Localidad", ancho: 18, ayuda: "Ej.: Ciudad de Mendoza" },
+      { key: "codigoPostal", header: "Código postal", ancho: 10, ayuda: "Opcional. Ej.: 5500" },
       { key: "emailOC", header: "Email para órdenes de compra", ancho: 28, ayuda: "Ej.: ventas@proveedor.com.ar" },
       { key: "telefono", header: "Teléfono", ancho: 16, ayuda: "Ej.: 261 4123456" },
+      { key: "fax", header: "Fax", ancho: 14, ayuda: "Opcional" },
       { key: "condicionPago", header: "Condición de pago", ancho: 22, ayuda: "Ej.: 30 días fecha factura" },
       { key: "contactoNombre", header: "Contacto: nombre", ancho: 22, ayuda: "Opcional" },
       { key: "contactoCargo", header: "Contacto: cargo", ancho: 18, ayuda: "Opcional" },
@@ -274,7 +276,7 @@ async function datosActuales(): Promise<Record<string, Fila[]>> {
     Categorías: cats.map((c) => ({ nombre: c.nombre, padre: c.padre?.nombre ?? null, critica: siNo(c.esCritica), lote: siNo(c.exigeLote), servicio: siNo(c.esServicio) })),
     Proveedores: provs.map((p) => ({
       cuit: formatoCuit(p.cuit), razonSocial: p.razonSocial, nombreFantasia: p.nombreFantasia, condicionIva: CONDICION_IVA[p.condicionIva], estado: ESTADO_PROVEEDOR[p.estado],
-      rubros: p.categorias.map((c) => c.nombre).join("; "), critico: siNo(p.esCritico), anioAlta: p.anioAlta, esFarmacia: siNo(p.esFarmacia), domicilio: p.domicilio, localidad: p.localidad, emailOC: p.emailOC, telefono: p.telefono,
+      rubros: p.categorias.map((c) => c.nombre).join("; "), critico: siNo(p.esCritico), anioAlta: p.anioAlta, esFarmacia: siNo(p.esFarmacia), domicilio: p.domicilio, localidad: p.localidad, codigoPostal: p.codigoPostal, emailOC: p.emailOC, telefono: p.telefono, fax: p.fax,
       condicionPago: p.condicionPago, contactoNombre: p.contactos[0]?.nombre ?? null, contactoCargo: p.contactos[0]?.cargo ?? null,
       contactoTelefono: p.contactos[0]?.telefono ?? null, contactoEmail: p.contactos[0]?.email ?? null, observaciones: p.observaciones,
     })),
@@ -825,7 +827,8 @@ async function procesar(tx: Tx, datos: Record<string, FilaLeida[]>, hashes: Map<
       if (!cuitValido(cuit) || !razonSocial || rep(r, cuit, "El CUIT") || !iva || iva === "error" || estado === "error" || esFarmacia === "error" || esCritico === "error" || anioMal || emails.some((e) => e && !emailOk(e))) continue;
       const data = {
         cuit, razonSocial, nombreFantasia: txt(r.v.nombreFantasia) || undefined, condicionIva: iva, esFarmacia, domicilio: txt(r.v.domicilio) || undefined,
-        localidad: txt(r.v.localidad) || undefined, emailOC: emails[0] || undefined, telefono: txt(r.v.telefono) || undefined, condicionPago: txt(r.v.condicionPago) || undefined,
+        localidad: txt(r.v.localidad) || undefined, emailOC: emails[0] || undefined, telefono: txt(r.v.telefono) || undefined,
+        codigoPostal: txt(r.v.codigoPostal) || undefined, fax: txt(r.v.fax) || undefined, condicionPago: txt(r.v.condicionPago) || undefined,
         observaciones: txt(r.v.observaciones) || undefined, ...(estado ? { estado } : {}),
         esCritico, anioAlta: typeof anioAlta === "number" ? anioAlta : undefined,
       };
