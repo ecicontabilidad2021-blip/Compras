@@ -5,7 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { requireUsuario, tieneRol } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { ESTADO_PROVEEDOR } from "@/lib/labels";
-import { cuitFmt } from "@/lib/format";
+import { cuitFmt, isoDate } from "@/lib/format";
 import { PageHeader, Filtros, Empty, Badge, Alerta } from "@/components/ui";
 import { evaluacionesVencidas, criticasSinRespaldo } from "@/lib/pes03";
 import { CALIFICACION, COLOR_CALIFICACION, ultimoPeriodoCerrado } from "@/lib/evaluacion";
@@ -35,7 +35,7 @@ export default async function Proveedores({ searchParams }: { searchParams: Prom
   ]);
   return (
     <>
-      <PageHeader title="Proveedores" subtitle="Registro de proveedores (RI-11)" actions={<div className="flex gap-2"><Link href="/proveedores/evaluaciones" className="btn-secondary">Evaluaciones por semestre</Link>{tieneRol(u, "COMPRAS", "ADMIN", "GERENTE_AF") && <Link href="/proveedores/nuevo" className="btn-primary">+ Nuevo proveedor</Link>}</div>} />
+      <PageHeader title="Proveedores" subtitle="Registro de proveedores (RI-11)" actions={<div className="flex flex-wrap gap-2"><Link href="/proveedores/evaluaciones" className="btn-secondary">Evaluaciones por semestre</Link><EmitirRI12 sp={sp} />{tieneRol(u, "COMPRAS", "ADMIN", "GERENTE_AF") && <Link href="/proveedores/nuevo" className="btn-primary">+ Nuevo proveedor</Link>}</div>} />
       <Filtros limpiar="/proveedores">
         <div><label className="label">Buscar</label><input className="input" name="q" defaultValue={sp.q} placeholder="Razón social o CUIT" /></div>
         <div><label className="label">Estado</label>
@@ -77,5 +77,26 @@ export default async function Proveedores({ searchParams }: { searchParams: Prom
         </div>
       )}
     </>
+  );
+}
+
+/** Emite el registro RI-12 en PDF con los filtros de categoría, estado y críticos que estén aplicados. */
+function EmitirRI12({ sp }: { sp: Record<string, string | undefined> }) {
+  const anio = new Date().getFullYear();
+  return (
+    <details className="relative">
+      <summary className="btn-secondary cursor-pointer list-none">Emitir RI-12 (PDF)</summary>
+      <form action="/ri12-pdf" target="_blank" className="card absolute right-0 z-20 mt-1 w-72 space-y-2 text-sm shadow-lg">
+        {sp.categoria && <input type="hidden" name="categoria" value={sp.categoria} />}
+        {sp.estado && <input type="hidden" name="estado" value={sp.estado} />}
+        {sp.critico && <input type="hidden" name="critico" value="1" />}
+        <div><label className="label">Año de la evaluación</label>
+          <select className="input" name="anio" defaultValue={anio}>{[anio, anio - 1, anio - 2].map((a) => <option key={a}>{a}</option>)}</select>
+        </div>
+        <div><label className="label">Fecha del informe</label><input className="input" type="date" name="fecha" defaultValue={isoDate(new Date())} /></div>
+        <p className="text-xs text-slate-500">Tres proveedores por hoja, agrupados por rubro{sp.categoria || sp.estado || sp.critico ? ", con los filtros aplicados" : " (todos menos los dados de baja)"}.</p>
+        <button className="btn-primary w-full">Descargar PDF</button>
+      </form>
+    </details>
   );
 }

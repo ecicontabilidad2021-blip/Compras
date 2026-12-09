@@ -52,6 +52,7 @@ export default async function ProveedorDetalle({ params }: { params: Promise<{ i
       <PageHeader
         title={<span className="flex flex-wrap items-center gap-2">{p.razonSocial} {p.esCritico && <Badge color="bg-red-600 text-white">Crítico</Badge>} <Badge color={p.estado === "APROBADO" ? "bg-emerald-100 text-emerald-800" : p.estado === "SUSPENDIDO" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}>{ESTADO_PROVEEDOR[p.estado]}</Badge></span>}
         subtitle={`CUIT ${cuitFmt(p.cuit)}${p.anioAlta ? ` · proveedor desde ${p.anioAlta}` : ""}`}
+        actions={<a href={`/ri12-pdf?proveedor=${p.id}`} target="_blank" rel="noopener" className="btn-secondary">RI-12 (PDF)</a>}
       />
       <div className="space-y-4">
         {sinRespaldo.map((c) => (
