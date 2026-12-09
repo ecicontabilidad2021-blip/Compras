@@ -16,6 +16,8 @@ export const PARAMETROS_DEFAULT: Record<string, { valor: string; descripcion: st
   EMPRESA_NOMBRE: { valor: "ECI Emergencias Médicas", descripcion: "Nombre en la OC" },
   EMPRESA_CUIT: { valor: "30-00000000-0", descripcion: "CUIT de la empresa en la OC" },
   EMPRESA_DOMICILIO: { valor: "Mendoza, Argentina", descripcion: "Domicilio en la OC" },
+  RI12_VERSION: { valor: "4", descripcion: "Versión vigente del registro RI-12 (Evaluación de proveedores)" },
+  RI12_FECHA_VERSION: { valor: "29/09/2020", descripcion: "Fecha de la versión vigente del RI-12 (dd/mm/aaaa)" },
 };
 
 export async function getParametro(clave: string): Promise<string> {

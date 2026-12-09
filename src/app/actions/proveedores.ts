@@ -27,6 +27,7 @@ export async function guardarProveedorAction(_: Resultado, f: FormData): Promise
     const data = {
       razonSocial: str(f, "razonSocial"), nombreFantasia: str(f, "nombreFantasia") || null, cuit,
       condicionIva: str(f, "condicionIva") as CondicionIva, domicilio: str(f, "domicilio") || null, localidad: str(f, "localidad") || null,
+      codigoPostal: str(f, "codigoPostal") || null, fax: str(f, "fax") || null,
       emailOC: str(f, "emailOC") || null, telefono: str(f, "telefono") || null, condicionPago: str(f, "condicionPago") || null,
       esFarmacia: f.get("esFarmacia") === "on", observaciones: str(f, "observaciones") || null,
       esCritico: f.get("esCritico") === "on", anioAlta: num(f, "anioAlta"),

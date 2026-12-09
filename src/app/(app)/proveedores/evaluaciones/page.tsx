@@ -22,7 +22,7 @@ export default async function EvaluacionesProveedores({ searchParams }: { search
       <PageHeader
         title="Evaluación de proveedores por semestre"
         subtitle={`Desempeño según el RI-12 · ${RANGOS_DESEMPENO}`}
-        actions={<div className="flex gap-2"><Link href="/proveedores" className="btn-secondary">Proveedores</Link><a href="/evaluaciones-excel" className="btn-primary">Descargar Excel</a></div>}
+        actions={<div className="flex gap-2"><Link href="/proveedores" className="btn-secondary">Proveedores</Link><a href={`/ri12-pdf?${new URLSearchParams({ ...(sp.categoria ? { categoria: sp.categoria } : {}), ...(sp.critico ? { critico: "1" } : {}) })}`} target="_blank" rel="noopener" className="btn-secondary">RI-12 (PDF)</a><a href="/evaluaciones-excel" className="btn-primary">Descargar Excel</a></div>}
       />
       <Filtros limpiar="/proveedores/evaluaciones">
         <div><label className="label">Categoría</label>

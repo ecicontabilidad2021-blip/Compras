@@ -372,6 +372,8 @@ model Proveedor {
   condicionIva     CondicionIva
   domicilio        String?
   localidad        String?
+  codigoPostal     String?
+  fax              String?
   emailOC          String?
   telefono         String?
   estado           EstadoProveedor       @default(POTENCIAL)
