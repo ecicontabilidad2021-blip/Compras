@@ -173,7 +173,9 @@ export async function unidadAction(_: Resultado, f: FormData): Promise<Resultado
     const data = {
       codigo: str(f, "codigo").toUpperCase(), dominio: str(f, "dominio").toUpperCase().replace(/[\s-]/g, ""), tipo: str(f, "tipo") as TipoUnidad,
       sedeId: str(f, "sedeId"), estado: (str(f, "estado") || "OPERATIVA") as EstadoUnidad,
+      marca: str(f, "marca") || null, modelo: str(f, "modelo") || null, anio: num(f, "anio"),
     };
+    if (data.anio !== null && (!Number.isInteger(data.anio) || data.anio < 1950 || data.anio > new Date().getFullYear() + 1)) throw new ErrorNegocio("El año no es válido.");
     if (!data.codigo || !data.dominio || !data.tipo || !data.sedeId) throw new ErrorNegocio("Código, patente, tipo y sede son obligatorios.");
     return (id ? await prisma.unidadMovil.update({ where: { id }, data }) : await prisma.unidadMovil.create({ data })).id;
   }, "Unidad guardada.");

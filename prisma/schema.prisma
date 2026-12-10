@@ -224,6 +224,9 @@ model UnidadMovil {
   codigo      String       @unique // ej. "UTIM 03"
   dominio     String       @unique // patente
   tipo        TipoUnidad
+  marca       String?
+  modelo      String?      // descripción, ej. "Sprinter 415"
+  anio        Int?         // año del modelo
   estado      EstadoUnidad @default(OPERATIVA)
   sedeId      String
   sede        Sede         @relation(fields: [sedeId], references: [id])
